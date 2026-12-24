@@ -136,10 +136,9 @@ O circuito cumpre o relógio de \SI{10}{\nano\second} da placa com
 perto dos 896~ciclos que as memórias impõem como mínimo: são 109~mil imagens por segundo e
 $11{,}1 \times 10^{9}$~MAC/s. As 16~imagens da cadeira demoram entre 660 e 787~ciclos. O
 circuito ocupa \rLUT~LUT (\rLUTpct\,\% da FPGA), \rFF~\emph{flip-flops}, 35 das 50~BRAM e
-10~blocos DSP. Na simulação comportamental, todos os valores de $h$ e de $o$ e a classe das
+10~blocos DSP. Nas simulações comportamental e temporal, todos os valores de $h$ e de $o$ e a classe das
 16~imagens são iguais aos do modelo de \emph{software} da cadeira~\cite{modelo}, e na
-placa as 16~classes estão certas; a simulação temporal tem diferenças em 4 das 11~imagens
-simuladas, por explicar (secção~\ref{sec:timesim}).
+placa as 16~classes estão certas.
 
 % ----------------------------------------------------------------------
 \section{Algoritmo e escalonamento}\label{sec:escalonamento}
@@ -742,15 +741,19 @@ simulador mantém os registos no estado inicial. Os atrasos dos pinos de saída 
 \sig{done} seja visto um ciclo mais tarde do que na simulação comportamental.
 
 Esta implementação cumpre o relógio (WNS de \SI{0,521}{\nano\second} e WHS de
-\SI{0,111}{\nano\second}). A corrida da simulação foi interrompida depois das primeiras
-11~imagens (0 a 10). A latência medida é a da simulação comportamental mais o ciclo dos pinos
-(788 e 661~ciclos). Em 7 das 11~imagens, todos os $h$, $o$ e a classe são iguais aos do
-modelo. Nas imagens 0, 5, 8 e~9 há diferenças: em cada uma, um ou dois $h[m]$ ficam com cerca
-de metade do valor esperado, a zero ou com valor a mais, e as saídas $o[j]$ que deles
-dependem mudam. Só na imagem~5 a classe muda (9 em vez de~4). A análise temporal não tem
-caminhos com folga negativa e as 16~imagens são classificadas corretamente na placa (secção
-seguinte), o que indica que estas diferenças vêm do modelo de simulação da \emph{netlist} e
-não do circuito. Não identificámos a causa a tempo da entrega.
+\SI{0,111}{\nano\second}). Numa primeira corrida, com as opções do Vivado por omissão,
+4~das 11~imagens simuladas (0, 5, 8 e~9) tinham um ou mais $h[m]$ errados, e na imagem~5 a
+classe também mudava. Seguimos um desses erros até um bloco CARRY4 de um multiplicador: as
+entradas estavam estáveis há mais de \SI{0,8}{\nano\second} quando o registo guardou o
+produto, mas a saída ficou, até as entradas voltarem a mudar, num valor que não corresponde à
+função do bloco. É um defeito da simulação e não uma falha de temporização. Por omissão, o
+simulador propaga todos os impulsos, mesmo os mais curtos do que o atraso do bloco
+(\sig{-pulse\_r 0}), e as somas em cadeia geram muitos.
+
+Repetimos a simulação da mesma \emph{netlist}, com os mesmos atrasos, a filtrar os impulsos
+mais curtos do que o atraso de cada bloco (\sig{-pulse\_r 100}), em quatro corridas de
+4~imagens. As 16~classificações estão certas e todos os $h$ e $o$ são iguais aos do modelo. A
+latência é a da simulação comportamental mais o ciclo dos pinos (788 e 661~ciclos).
 
 \subsection{Demonstração na placa}
 
@@ -802,8 +805,8 @@ MAC por segundo (pior caso)       & $11{,}1 \times 10^{9}$ \\
 \paragraph{Recursos.} A maior parte das LUT não está no caminho de dados: as memórias da
 cadeira (\sig{IMem}, com 7~RAMB36, e \sig{WMem0}, com 28) gastam 2\,727 e 802~LUT nos
 multiplexadores de saída das macros de BRAM. O caminho de dados (\sig{datapath}) usa
-1\,451~LUT, 1\,891~\emph{flip-flops} (os 112~produtos, as somas parciais, os 120~valores de
-$h$ e as 10~saídas $o$) e os 10~DSP48E1 da camada~1. A unidade de controlo usa 189~LUT e
+1\,451~LUT, 1\,891~\emph{flip-flops} (sobretudo os 112~produtos, as somas parciais, os
+acumuladores, $h$ e as 10~saídas $o$) e os 10~DSP48E1 da camada~1. A unidade de controlo usa 189~LUT e
 100~\emph{flip-flops}.
 
 \paragraph{Caminho crítico e frequência máxima.} O caminho crítico vai dos registos dos
@@ -874,9 +877,8 @@ Versão & Alteração & Folga (ns) & $T_{min}$ (ns) & Ciclos \\
 % ----------------------------------------------------------------------
 
 O circuito classifica as 16~imagens da cadeira com os mesmos valores de $h$, de $o$ e de
-classe que o modelo de \emph{software} na simulação comportamental, mostra as 16~classes
-certas na placa e passa nos casos extremos. A simulação temporal ficou com diferenças por
-explicar em 4 das 11~imagens simuladas. Faz os 112~produtos de cada linha das memórias
+classe que o modelo de \emph{software} nas simulações comportamental e temporal, mostra as 16~classes
+certas na placa e passa nos casos extremos. Faz os 112~produtos de cada linha das memórias
 em paralelo, num \emph{pipeline} de sete andares em que as duas camadas se sobrepõem, e demora
 no máximo 914~ciclos por imagem, 2\,\% acima do mínimo de 896~ciclos que as memórias impõem.
 Com o relógio de \SI{100}{\mega\hertz} da placa são 109~mil imagens por segundo e $11{,}1
