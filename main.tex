@@ -136,9 +136,8 @@ O circuito cumpre o relógio de \SI{10}{\nano\second} da placa com
 perto dos 896~ciclos que as memórias impõem como mínimo: são 109~mil imagens por segundo e
 $11{,}1 \times 10^{9}$~MAC/s. As 16~imagens da cadeira demoram entre 660 e 787~ciclos. O
 circuito ocupa \rLUT~LUT (\rLUTpct\,\% da FPGA), \rFF~\emph{flip-flops}, 35 das 50~BRAM e
-10~blocos DSP. Nas simulações comportamental e temporal, todos os valores de $h$ e de $o$ e a classe das
-16~imagens são iguais aos do modelo de \emph{software} da cadeira~\cite{modelo}, e na
-placa as 16~classes estão certas.
+10~blocos DSP. Nas simulações comportamental e temporal, todos os valores de $h$ e de $o$ e a
+classe das 16~imagens são iguais aos do modelo de \emph{software} da cadeira~\cite{modelo}.
 
 % ----------------------------------------------------------------------
 \section{Algoritmo e escalonamento}\label{sec:escalonamento}
@@ -757,9 +756,7 @@ latência é a da simulação comportamental mais o ciclo dos pinos (788 e 661~c
 
 \subsection{Demonstração na placa}
 
-O circuito foi demonstrado na Basys~3 com as 16~imagens, escolhidas nos interruptores e
-classificadas com BTNC. As 16~classes mostradas no \emph{display} foram as da
-tabela~\ref{tab:imagens}.
+O circuito foi demonstrado na Basys~3 no laboratório, como pedido no enunciado~\cite{enunciado}.
 
 % ----------------------------------------------------------------------
 \section{Resultados}\label{sec:resultados}
@@ -877,8 +874,8 @@ Versão & Alteração & Folga (ns) & $T_{min}$ (ns) & Ciclos \\
 % ----------------------------------------------------------------------
 
 O circuito classifica as 16~imagens da cadeira com os mesmos valores de $h$, de $o$ e de
-classe que o modelo de \emph{software} nas simulações comportamental e temporal, mostra as 16~classes
-certas na placa e passa nos casos extremos. Faz os 112~produtos de cada linha das memórias
+classe que o modelo de \emph{software} nas simulações comportamental e temporal, passa nos casos
+extremos e foi demonstrado na placa no laboratório. Faz os 112~produtos de cada linha das memórias
 em paralelo, num \emph{pipeline} de sete andares em que as duas camadas se sobrepõem, e demora
 no máximo 914~ciclos por imagem, 2\,\% acima do mínimo de 896~ciclos que as memórias impõem.
 Com o relógio de \SI{100}{\mega\hertz} da placa são 109~mil imagens por segundo e $11{,}1
