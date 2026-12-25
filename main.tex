@@ -1,4 +1,4 @@
-\documentclass[12pt]{article}
+\documentclass[11pt]{article}
 
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
@@ -9,10 +9,11 @@
 \usepackage{amssymb}
 \usepackage{anysize}
     \marginsize{2cm}{2cm}{2cm}{2cm}
+\usepackage{array}
 \usepackage{booktabs}
 \usepackage{caption}
     \DeclareCaptionFont{newfont}{\fontfamily{cmss}\selectfont}
-    \captionsetup{labelfont={bf, newfont}}
+    \captionsetup{labelfont={bf, newfont}, font=small, skip=4pt}
 \usepackage{cite}
 \usepackage{color}
 \usepackage{fancyhdr}
@@ -21,7 +22,7 @@
     \fancyhead[L]{\footnotesize\fontfamily{cmss}\selectfont IST}
     \fancyhead[R]{\footnotesize\fontfamily{cmss}\selectfont ULisboa}
     \fancyfoot[L]{\footnotesize\fontfamily{cmss}\selectfont Projeto de Sistemas Digitais}
-    \fancyfoot[R]{\footnotesize\fontfamily{cmss}\selectfont Lab.Proj.2 -- Grupo 21}
+    \fancyfoot[R]{\footnotesize\fontfamily{cmss}\selectfont Lab.Proj.3 -- Grupo 21}
     \renewcommand{\footrulewidth}{0.4pt}
 \usepackage{float}
 \usepackage{graphicx}
@@ -36,13 +37,17 @@
       dio/.style={font=\fontfamily{phv}\selectfont\footnotesize, line width=0.6pt,
                   >={Triangle[length=1.8mm, width=1.5mm]}},
       diobox/.style={draw, fill=white, align=center, minimum height=0.9cm, inner sep=3pt},
+      dioreg/.style={draw, fill=black!10, align=center, minimum height=0.9cm, minimum width=1.25cm, inner sep=2pt},
       diostate/.style={draw, fill=white, ellipse, minimum width=2.0cm, minimum height=0.6cm, inner sep=1pt},
       diolbl/.style={fill=white, inner sep=1pt, font=\fontfamily{phv}\selectfont\scriptsize},
+      dioctl/.style={inner sep=1pt, text=gray, font=\fontfamily{phv}\selectfont\scriptsize},
     }
 \usepackage{titlesec}
     \titleformat{\section}{\fontfamily{cmss}\selectfont\Large\bfseries}{\thesection}{1em}{}
     \titleformat{\subsection}{\fontfamily{cmss}\selectfont\large\bfseries}{\thesubsection}{1em}{}
     \titleformat{\subsubsection}{\fontfamily{cmss}\selectfont\normalsize\bfseries}{\thesubsubsection}{1em}{}
+    \titlespacing*{\section}{0pt}{10pt plus 2pt minus 2pt}{5pt plus 1pt}
+    \titlespacing*{\subsection}{0pt}{8pt plus 2pt minus 2pt}{4pt plus 1pt}
     \fancyfoot[C]{\fontfamily{cmss}\selectfont\thepage}
 
 \newcommand{\HRule}{\rule{\linewidth}{0.5mm}}
@@ -51,6 +56,22 @@
 \newcommand{\pendente}[1]{\textcolor{red}{[#1]}}
 
 \definecolor{istblue}{RGB}{3, 171, 230}
+
+% ----------------------------------------------------------------------
+% Resultados da implementação final (Vivado 2025.2, XC7A35T). Cada valor
+% está definido uma só vez aqui e é usado no texto e nas tabelas.
+% ----------------------------------------------------------------------
+\newcommand{\rWNS}{0,517}          % folga de setup, ns
+\newcommand{\rWHS}{0,086}          % folga de hold, ns
+\newcommand{\rTmin}{9,48}          % período mínimo, ns (10 - WNS)
+\newcommand{\rFmax}{105}           % frequência máxima, MHz
+\newcommand{\rCrit}{9,40}          % atraso do caminho crítico, ns
+\newcommand{\rCritLevels}{12}      % níveis lógicos do caminho crítico
+\newcommand{\rLUT}{4970}
+\newcommand{\rLUTpct}{23,9}
+\newcommand{\rFF}{2062}
+\newcommand{\rFFpct}{5,0}
+\newcommand{\rPower}{0,271}        % potência total estimada, W
 
 \begin{document}
 
@@ -64,7 +85,7 @@
     \end{figure}
     \mbox{}\\[2.0cm]
     \textsc{\Huge Projeto de Sistemas Digitais}\\[2.5cm]
-    \textsc{\LARGE Fully-Connected Layer with ReLU}\\[2.0cm]
+    \textsc{\LARGE MLP Classifier for MNIST}\\[2.0cm]
     \HRule\\[0.4cm]
     {\large \bf \fontfamily{cmss}\selectfont Relatório}\\[0.2cm]
     \HRule\\[1.5cm]
@@ -95,711 +116,782 @@
 \section{Introdução}
 % ----------------------------------------------------------------------
 
-Implementámos em VHDL, para a FPGA Artix-7 da Basys~3, um circuito que calcula uma
-camada \emph{fully-connected} de uma pequena rede neuronal, seguida da função de ativação
-ReLU~\cite{enunciado}. A camada é a multiplicação de uma matriz de pesos~$A$ ($16 \times 64$)
-por um vetor de ativações~$B$ (64 elementos); cada uma das $M=16$ saídas é
-$c_m = \max(acc_m, 0)$, com $acc_m = \sum_{k=0}^{63} a_{m,k}\, b_k$.
+Implementámos em VHDL, para a FPGA Artix-7 da Basys~3, um circuito que classifica dígitos
+manuscritos da base MNIST~\cite{mnist} com um perceptrão multicamada (MLP) de duas
+camadas~\cite{enunciado}. Os 784~píxeis de uma imagem de $28 \times 28$, com 4~bits cada,
+entram numa camada de 128~neurónios com ativação ReLU; a segunda camada tem 10~saídas, uma
+por dígito, e a classe é o índice da maior saída (\emph{argmax}).
 
-O circuito é uma FSMD com dois multiplicadores e um somador partilhado. Cada iteração do ciclo
-interno (quatro produtos e a sua acumulação) demora 5~ciclos de relógio, e as 16 saídas ficam
-escritas na memória de saída ao fim de 1282 ciclos, ou seja \SI{12,82}{\micro\second} com
-o relógio de \SI{10}{\nano\second}. O circuito ocupa 267 LUTs, 126 \emph{flip-flops} e 2
-blocos de BRAM, e cumpre as restrições de tempo com \SI{0,604}{\nano\second} de folga. Foi
-verificado por simulação comportamental e por simulação temporal pós-implementação, como pede o
-enunciado.
+O circuito é uma FSMD, com a unidade de controlo e o \emph{datapath} em entidades separadas.
+O pseudocódigo do enunciado faz quatro produtos por iteração, como no projeto anterior. Como
+cada leitura das memórias devolve uma linha com 112~píxeis e 112~pesos, o nosso circuito faz
+os 112~produtos de uma linha no mesmo ciclo e soma-os num \emph{pipeline}. As linhas de
+neurónios consecutivos entram no \emph{pipeline} em ciclos seguidos e cada $h[m]$ é usado
+pela camada~1 logo que fica pronto, por isso as duas camadas sobrepõem-se. As linhas da
+imagem que só têm zeros são identificadas na primeira leitura e deixam de ser pedidas.
 
-A secção~\ref{sec:4ciclos} mostra como fazer cada iteração em 4~ciclos e a
-secção~\ref{sec:pipeline} responde à questão do \emph{pipelining}.
+O circuito cumpre o relógio de \SI{10}{\nano\second} da placa com
+\SI{\rWNS}{\nano\second} de folga, o que corresponde a uma frequência máxima de cerca de
+\SI{\rFmax}{\mega\hertz}. Uma imagem demora no máximo 914~ciclos (\SI{9,14}{\micro\second}),
+perto dos 896~ciclos que as memórias impõem como mínimo: são 109~mil imagens por segundo e
+$11{,}1 \times 10^{9}$~MAC/s. As 16~imagens da cadeira demoram entre 660 e 787~ciclos. O
+circuito ocupa \rLUT~LUT (\rLUTpct\,\% da FPGA), \rFF~\emph{flip-flops}, 35 das 50~BRAM e
+10~blocos DSP. Nas simulações comportamental e temporal, todos os valores de $h$ e de $o$ e a
+classe das 16~imagens são iguais aos do modelo de \emph{software} da cadeira~\cite{modelo}.
 
 % ----------------------------------------------------------------------
 \section{Algoritmo e escalonamento}\label{sec:escalonamento}
 % ----------------------------------------------------------------------
 
-As memórias têm palavras de 32~bits, cada uma com quatro elementos de 8~bits, por isso cada
-iteração do ciclo interno lê uma palavra de~$A$ e uma de~$B$ e faz quatro produtos
-independentes~\cite{memorg}. O enunciado propõe o algoritmo da figura~\ref{fig:algoritmo}.
+\subsection{Operações e largura de banda das memórias}
+
+Para cada imagem, o circuito calcula~\cite{enunciado}
+\begin{align*}
+h[m] &= \mathrm{ReLU}\Big(\textstyle\sum_{k=0}^{783} w0[m][k] \cdot Input[k]\Big), & m &= 0, \dots, 127, \\
+o[j] &= \textstyle\sum_{m=0}^{127} \big(w1[j][m] \cdot h[m]\big) / 32, & j &= 0, \dots, 9, \\
+result &= \mathrm{argmax}\big(o[0], \dots, o[9]\big).
+\end{align*}
+A camada~0 tem $128 \times 784 = 100\,352$ operações de multiplicação e acumulação (MAC) e a
+camada~1 tem $128 \times 10 = 1280$: são $101\,632$~MAC por imagem.
+
+As três memórias da cadeira são síncronas e devolvem uma linha por ciclo de
+relógio~\cite{enunciado}. Uma linha da IM tem 112~píxeis (448~bits, quatro linhas de píxeis
+da imagem), uma linha da WM0 tem os 112~pesos correspondentes (896~bits) e uma linha da WM1
+tem os 10~pesos $w1[0 \dots 9][m]$ (80~bits). Os 784~produtos de um neurónio estão por isso
+em 7~linhas de cada memória, e a camada~0 não pode fazer mais do que 112~MAC por ciclo:
+7~ciclos por neurónio e $7 \times 128 = 896$~ciclos por imagem. Tal como no projeto anterior,
+é a largura de banda das memórias que limita o desempenho.
+
+O pseudocódigo do enunciado desenrola o ciclo interno por~4. Com dois multiplicadores e
+4~ciclos por iteração, como no projeto anterior, seriam $128 \times 196 \times 4 =
+100\,352$~ciclos por imagem, cerca de \SI{1}{\milli\second}. Como o segundo objetivo do
+projeto é o desempenho~\cite{enunciado}, desenrolámos o ciclo interno por~112: cada iteração
+trata uma linha inteira das memórias.
+
+\subsection{CDFG}
+
+A figura~\ref{fig:cdfg} mostra o grafo de fluxo de controlo e de dados (CDFG) do algoritmo
+desenrolado por~112~\cite{slidesArch}. O fluxo de controlo tem dois ciclos encaixados, de
+128~neurónios e de 7~linhas, seguidos do \emph{argmax}; o número de iterações é fixo, por
+isso não há outras decisões. O fluxo de dados de uma linha tem 112~multiplicações
+independentes, a soma dos 112~produtos e a acumulação; no fim de cada neurónio há a ReLU,
+10~multiplicações e 10~acumulações. As únicas dependências entre iterações passam pelos
+acumuladores $acc$ e $o[j]$ (a tracejado).
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.68\textwidth]{Imagens/enunciado_algoritmo.pdf}
-\caption{Algoritmo proposto no enunciado: uma palavra de 32~bits (quatro produtos) por
-iteração~\cite{enunciado}.}
-\label{fig:algoritmo}
+\resizebox{0.97\textwidth}{!}{%
+\begin{tikzpicture}[dio, x=1cm, y=1cm,
+    blk/.style={diobox, minimum height=0.62cm, inner sep=3pt, font=\fontfamily{phv}\selectfont\scriptsize},
+    dec/.style={draw, fill=white, diamond, aspect=2.4, inner sep=1.2pt, font=\fontfamily{phv}\selectfont\scriptsize},
+    op/.style={draw, circle, fill=white, minimum size=0.66cm, inner sep=0pt, font=\fontfamily{phv}\selectfont\scriptsize},
+    ann/.style={font=\fontfamily{phv}\selectfont\scriptsize, anchor=west, inner sep=1pt},
+    cut/.style={dashed, gray, line width=0.4pt}]
+  % ---------- (a) fluxo de controlo ----------
+  \node[blk] (init) at (0,0)     {$o[j] \leftarrow 0$ \ ($j = 0 \dots 9$);\quad $m \leftarrow 0$};
+  \node[blk] (nrn)  at (0,-1.05) {$acc \leftarrow 0$;\quad $r \leftarrow 0$};
+  \node[blk] (row)  at (0,-2.15) {$acc \leftarrow acc + \sum_{i=0}^{111} w0[m][112r+i] \cdot Input[112r+i]$};
+  \node[dec] (dr)   at (0,-3.3)  {$r = 6$?};
+  \node[blk] (lay1) at (0,-4.5)  {$h \leftarrow \mathrm{ReLU}(acc)$;\quad $o[j] \leftarrow o[j] + (w1[j][m] \cdot h) \gg 5$ \ ($j = 0 \dots 9$)};
+  \node[dec] (dm)   at (0,-5.65) {$m = 127$?};
+  \node[blk] (amx)  at (0,-6.85) {$result \leftarrow \mathrm{argmax}(o[0], \dots, o[9])$};
+  \draw[->] (init) -- (nrn);
+  \draw[->] (nrn) -- (row);
+  \draw[->] (row) -- (dr);
+  \draw[->] (dr) -- node[diolbl, right=2pt]{sim} (lay1);
+  \draw[->] (lay1) -- (dm);
+  \draw[->] (dm) -- node[diolbl, right=2pt]{sim} (amx);
+  \draw[->] (dr.west) -- (-4.9,-3.3) |- (row.west);
+  \node[diolbl, anchor=south] at (-2.9,-3.27) {não: $r \leftarrow r + 1$};
+  \draw[->] (dm.east) -- (5.2,-5.65) |- (nrn.east);
+  \node[diolbl, anchor=south] at (3.2,-5.62) {não: $m \leftarrow m + 1$};
+  \node[ann, anchor=center] at (0,-7.75) {(a) fluxo de controlo};
+  % ---------- (b) fluxo de dados ----------
+  \begin{scope}[shift={(8.3,0.3)}]
+    \node[ann, anchor=center] (im) at (-1.25,0) {$Input$ (112 $\times$ 4 bits)};
+    \node[ann, anchor=center] (wm) at (2.2,0)  {$w0$ (112 $\times$ 8 bits)};
+    \node[op] (mul) at (0.4,-1.0) {$\times$};
+    \node[op] (s14) at (0.4,-2.05) {$+$};
+    \node[op] (s8)  at (0.4,-3.1) {$+$};
+    \node[op] (acc) at (0.4,-4.15) {$+$};
+    \node[op, minimum size=0.86cm] (relu) at (0.4,-5.3) {ReLU};
+    \node[op] (ml1) at (0.4,-6.45) {$\times$};
+    \node[op] (oac) at (0.4,-7.5) {$+$};
+    \draw[->] (im.south) -- (mul); \draw[->] (wm.south) -- (mul);
+    \draw[->] (mul) -- (s14); \draw[->] (s14) -- (s8); \draw[->] (s8) -- (acc);
+    \draw[->] (acc) -- (relu); \draw[->] (relu) -- (ml1); \draw[->] (ml1) -- (oac);
+    \draw[->] (oac) -- ++(0,-0.75);
+    \node[ann, anchor=center] at (0.4,-8.42) {$o[j]$};
+    \node[ann, anchor=east] (w1) at (-0.75,-6.45) {$w1$ (10 $\times$ 8 bits)};
+    \draw[->] (w1) -- (ml1);
+    % acumuladores: dependência entre iterações
+    \draw[->, dashed] ($(acc.south)+(0,-0.2)$) -- ++(-0.85,0) |- (acc.west);
+    \draw[->, dashed] ($(oac.south)+(0,-0.25)$) -- ++(-0.85,0) |- (oac.west);
+    % andares
+    \foreach \y in {-1.52, -2.57, -3.62, -4.7, -5.87, -6.97, -8.05} \draw[cut] (-0.95,\y) -- (5.3,\y);
+    \node[ann] at (1.0,-1.0)  {1: 112 multiplicações (12 bits)};
+    \node[ann] at (1.0,-2.05) {2: 8 somas de 14 produtos (16 bits)};
+    \node[ann] at (1.0,-3.1)  {3: soma das 8 somas parciais (19 bits)};
+    \node[ann] at (1.0,-4.15) {4: acumulação $acc$ (22 bits)};
+    \node[ann] at (1.0,-5.3)  {5: $h$ (21 bits)};
+    \node[ann] at (1.0,-6.45) {6: 10 multiplicações (29 bits)};
+    \node[ann] at (1.0,-7.5)  {7: $\gg 5$ e 10 acumulações (31 bits)};
+    \node[ann, anchor=center] at (2.2,-8.95) {(b) fluxo de dados e andares do \emph{pipeline}};
+  \end{scope}
+\end{tikzpicture}}
+\caption{CDFG do algoritmo desenrolado por 112: (a) ciclos dos neurónios ($m$) e das linhas
+das memórias ($r$); (b) operações sobre uma linha (andares 1 a 4) e no fim de cada neurónio
+(andares 5 a 7), com o número de bits de cada resultado. As linhas a tracejado horizontais são
+os registos entre andares.}
+\label{fig:cdfg}
 \end{figure}
 
-Seguimos a metodologia de síntese arquitetural das aulas: primeiro o grafo de fluxo de dados,
-depois o escalonamento das operações em ciclos de relógio e por fim a atribuição
-(\emph{binding}) das operações às unidades funcionais~\cite{slidesArch}.
+\subsection{Escalonamento em \emph{pipeline}}\label{sec:pipeline}
 
-\subsection{Grafo de fluxo de dados}
-
-A figura~\ref{fig:dfg} mostra o grafo de uma iteração do ciclo interno, com as adições na
-ordem em que estão escritas no algoritmo: $acc + (p_0+p_1)$ primeiro e só depois
-$+\,(p_2+p_3)$. Há oito operações: quatro multiplicações e quatro adições.
-
-\begin{figure}[H]
-\centering
-\begin{tikzpicture}[dio, x=0.95cm, y=0.82cm,
-    op/.style={draw, circle, fill=white, minimum size=0.7cm, inner sep=0pt},
-    num/.style={font=\fontfamily{phv}\selectfont\scriptsize, text=gray}]
-  % Inputs
-  \foreach \n/\l/\x in {a0/a_0/0, b0/b_0/1.4, a1/a_1/2.6, b1/b_1/4.0, a2/a_2/5.6, b2/b_2/7.0, a3/a_3/8.2, b3/b_3/9.6}
-    \node (\n) at (\x,3.2) {$\l$};
-  % Products
-  \node[op] (m1) at (0.7,2.0) {$\times$}; \node[num, left=1pt of m1] {1};
-  \node[op] (m2) at (3.3,2.0) {$\times$}; \node[num, left=1pt of m2] {2};
-  \node[op] (m3) at (6.3,2.0) {$\times$}; \node[num, left=1pt of m3] {3};
-  \node[op] (m4) at (8.9,2.0) {$\times$}; \node[num, left=1pt of m4] {4};
-  \draw[->] (a0) -- (m1); \draw[->] (b0) -- (m1);
-  \draw[->] (a1) -- (m2); \draw[->] (b1) -- (m2);
-  \draw[->] (a2) -- (m3); \draw[->] (b2) -- (m3);
-  \draw[->] (a3) -- (m4); \draw[->] (b3) -- (m4);
-  % Additions
-  \node[op] (s5) at (2.0,0.6) {$+$}; \node[num, left=1pt of s5] {5};
-  \node[op] (s6) at (7.6,0.6) {$+$}; \node[num, left=1pt of s6] {6};
-  \draw[->] (m1) -- node[diolbl, left=1pt]{$p_0$} (s5);
-  \draw[->] (m2) -- node[diolbl, right=1pt]{$p_1$} (s5);
-  \draw[->] (m3) -- node[diolbl, left=1pt]{$p_2$} (s6);
-  \draw[->] (m4) -- node[diolbl, right=1pt]{$p_3$} (s6);
-  \node (accin) at (0.0,-0.8) {$acc$};
-  \node[op] (s7) at (2.0,-0.8) {$+$}; \node[num, left=1pt of s7] {7};
-  \draw[->] (accin) -- (s7);
-  \draw[->] (s5) -- (s7);
-  \node[op] (s8) at (4.8,-2.0) {$+$}; \node[num, left=1pt of s8] {8};
-  \draw[->] (s7) |- (s8);
-  \draw[->] (s6) |- (s8);
-  \node (accout) at (4.8,-3.1) {$acc$};
-  \draw[->] (s8) -- (accout);
-  % Dependence between iterations
-  \draw[->, dashed] (accout.west) -| node[diolbl, pos=0.25, below=1pt]{iteração seguinte} (accin.south);
-\end{tikzpicture}
-\caption{Grafo de fluxo de dados de uma iteração do ciclo interno. As multiplicações 1 a 4 são
-independentes e podem ser feitas em paralelo, tal como as adições 5 e 6. A linha a tracejado é
-a dependência entre iterações através do acumulador.}
-\label{fig:dfg}
-\end{figure}
-
-A única dependência entre iterações passa pelo acumulador: a adição~7 de uma iteração precisa
-do resultado da adição~8 da iteração anterior. Como os ciclos de $k$ e de~$m$ têm um número
-fixo de iterações, não há outras condições a avaliar no grafo~\cite{slidesArch}.
-
-\subsection{Lista de prioridades}
-
-Usámos como métrica o caminho crítico: a prioridade de uma operação é o número de operações
-entre ela e o fim do grafo, incluindo a própria~\cite{slidesArch}. A
-tabela~\ref{tab:prioridades} mostra a lista ordenada.
-
-\subsection{\emph{List scheduling} com dois multiplicadores}\label{sec:listsched}
-
-Percorremos a lista por ordem, colocando em cada ciclo as operações cujos predecessores já
-terminaram, com no máximo dois multiplicadores e uma operação por ciclo em cada
-unidade~\cite{slidesArch}. O enunciado só limita os multiplicadores, por isso as
-adições não ficam limitadas. O resultado está na tabela~\ref{tab:sched}.
+O caminho mais longo do grafo de dados de uma linha tem uma multiplicação, a soma de
+112~parcelas e a acumulação, e não cabe num ciclo de \SI{10}{\nano\second}: a primeira versão
+do circuito, com tudo isto no mesmo ciclo, só chegava a \SI{36}{\mega\hertz}
+(secção~\ref{sec:evolucao}). Dividimos por isso o cálculo em andares de \emph{pipeline}
+separados por registos, de forma que cada unidade trabalha numa linha diferente em cada ciclo
+e o período de relógio é limitado pelo andar mais lento~\cite{slidesArch}. A
+tabela~\ref{tab:andares} mostra os sete andares. A soma dos 112~produtos é feita numa árvore
+de somadores~\cite{slidesArith} repartida por dois andares: 8~somas de 14~produtos e a soma
+dessas~8.
 
 \begin{table}[H]
 \centering
-\begin{minipage}[t]{0.50\textwidth}
-\centering
-\caption{Lista de prioridades (caminho crítico).}
-\label{tab:prioridades}
-\begin{tabular}{cccl}
+\caption{Andares do \emph{pipeline}: operações e registos escritos no fim de cada andar.}
+\label{tab:andares}
+\small
+\begin{tabular}{cll}
 \toprule
-Op. & Tipo & Prior. & Predecessores \\
+Andar & Operações & Registos (bits) \\
 \midrule
-1, 2 & $\times$ & 4 & -- \\
-3, 4 & $\times$ & 3 & -- \\
-5 & $+$      & 3 & 1, 2 \\
-6 & $+$      & 2 & 3, 4 \\
-7 & $+$      & 2 & 5 (e 8 anterior) \\
-8 & $+$      & 1 & 6, 7 \\
-\bottomrule
-\end{tabular}
-\end{minipage}\hfill
-\begin{minipage}[t]{0.46\textwidth}
-\centering
-\caption{\emph{List scheduling} com 2 multiplicadores.}
-\label{tab:sched}
-\begin{tabular}{ccc}
-\toprule
-Ciclo & Multiplicadores & Somadores \\
-\midrule
-1 & 1, 2 & --   \\
-2 & 3, 4 & 5    \\
-3 & --   & 6, 7 \\
-4 & --   & 8    \\
-\bottomrule
-\end{tabular}
-\end{minipage}
-\end{table}
-
-Cada iteração demora assim 4~ciclos, e são precisos dois somadores no ciclo~3. As 16 saídas
-precisam de $16 \times 16 = 256$ iterações, isto é, $256 \times 4 = 1024$ ciclos.
-
-Numa implementação sequencial, com um multiplicador e um somador e uma operação
-multiplicação-acumulação (MAC) por iteração, cada iteração faz uma multiplicação e, no ciclo
-seguinte, a adição ao acumulador. Com a mesma regra de um ciclo por operação, são 2~ciclos por
-produto, e os $16 \times 64 = 1024$ produtos precisam de $1024 \times 2 = 2048$ ciclos, o
-dobro da versão com dois multiplicadores.
-
-\subsection{Escalonamento implementado: um só somador}\label{sec:sched5}
-
-O circuito apresentado usa os dois multiplicadores, mas um único somador, partilhado por todas
-as adições (\emph{operator sharing}~\cite{slidesArch}). Para isso associámos as
-adições de outra forma, $acc + \big((p_0+p_1) + (p_2+p_3)\big)$, que dá o mesmo resultado em
-complemento para dois desde que nenhuma soma transborde (secção~\ref{sec:larguras}). Com um
-somador, as quatro adições têm de ficar em ciclos diferentes, e a primeira só pode ser feita no
-ciclo~2, quando $p_0$ e $p_1$ já estão nos registos. Cada iteração passa assim a demorar
-5~ciclos (tabela~\ref{tab:sched5}). O \emph{list scheduling} da lista da
-tabela~\ref{tab:prioridades} com dois multiplicadores e um somador dá os mesmos 5~ciclos, tal
-como no exemplo das aulas com 2~MUL e 1~ALU~\cite{slidesArch}.
-
-\begin{table}[H]
-\centering
-\caption{Escalonamento implementado, com dois multiplicadores e um somador.}
-\label{tab:sched5}
-\begin{tabular}{clll}
-\toprule
-Ciclo & Multiplicadores & Somador & Transferências \\
-\midrule
-C1 & $p_0$, $p_1$ & --                & $R1 \leftarrow a_0 b_0$, $R2 \leftarrow a_1 b_1$ \\
-C2 & $p_2$, $p_3$ & $p_0+p_1$         & $R1 \leftarrow a_2 b_2$, $R2 \leftarrow a_3 b_3$, $R3 \leftarrow R1+R2$ \\
-C3 & --           & $p_2+p_3$         & $R4 \leftarrow R1+R2$ \\
-C4 & --           & soma das quatro   & $R5 \leftarrow R3+R4$ \\
-C5 & --           & acumulação        & $acc \leftarrow acc+R5$ \\
+0 & endereços da IM ($8\,img + r$) e da WM0 ($7m + r$)      & saídas das BRAM (leitura síncrona) \\
+1 & 112 multiplicações de $4 \times 8$ bits; a linha é toda zero? & $P_0 \dots P_{111}$ ($112 \times 12$), $nz$ (1) \\
+2 & 8 somas de 14 produtos                                  & $S_0 \dots S_7$ ($8 \times 16$) \\
+3 & soma das 8 somas parciais                               & $R$ (19) \\
+4 & $acc \leftarrow acc + R$ (na primeira linha, $acc \leftarrow R$) & $acc$ (22); na última linha, $acc_f$ (22) \\
+5 & ReLU; linha $m$ da WM1                                  & $h$ (21), $w1$ ($10 \times 8$) \\
+6 & 10 multiplicações de $8 \times 22$ bits                 & $q_0 \dots q_9$ ($10 \times 29$) \\
+7 & 10 acumulações $o[j] \leftarrow o[j] + (q_j \gg 5)$     & $o[0] \dots o[9]$ ($10 \times 31$) \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Com 5~ciclos por iteração, o cálculo das 16 saídas demora $256 \times 5 = 1280$ ciclos, 25\,\%
-mais do que os 1024 do escalonamento da tabela~\ref{tab:sched}, mas ainda
-$2048/1280 = 1{,}6$ vezes mais rápido do que a versão sequencial. Em troca, o \emph{datapath}
-tem um único somador. Com um somador, 5~ciclos é o mínimo enquanto as iterações não se
-sobrepõem; a secção~\ref{sec:4ciclos} mostra como chegar aos 4~ciclos.
+As únicas dependências entre linhas são os acumuladores, e cada um deles é uma só adição por
+ciclo (andares 4 e~7). O \emph{pipeline} aceita por isso uma linha nova em cada ciclo, sem
+ciclos perdidos entre linhas nem entre neurónios: a primeira linha do neurónio $m+1$ entra
+logo a seguir à última do neurónio~$m$, e a soma final de cada neurónio fica guardada no
+registo $acc_f$ enquanto $acc$ já acumula o neurónio seguinte. A tabela~\ref{tab:pipeline}
+mostra a ocupação dos andares no início de uma imagem: no ciclo~12, o andar~4 já acumula a
+primeira linha do neurónio~1 enquanto o andar~5 calcula $h[0]$, e os andares 5 a~7 da
+camada~1 trabalham em paralelo com a camada~0.
+
+\begin{table}[H]
+\centering
+\caption{Ocupação do \emph{pipeline} nos primeiros ciclos de uma imagem com as 7~linhas
+diferentes de zero. A entrada $m.r$ é a linha $r$ do neurónio $m$; $h_m$ é o fim do neurónio $m$.}
+\label{tab:pipeline}
+\scriptsize
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{l*{16}{c}}
+\toprule
+Ciclo & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10 & 11 & 12 & 13 & 14 & 15 & 16 \\
+\midrule
+0: endereços        & 0.0 & 0.1 & 0.2 & 0.3 & 0.4 & 0.5 & 0.6 & 1.0 & 1.1 & 1.2 & 1.3 & 1.4 & 1.5 & 1.6 & 2.0 & 2.1 \\
+1: produtos         &     & 0.0 & 0.1 & 0.2 & 0.3 & 0.4 & 0.5 & 0.6 & 1.0 & 1.1 & 1.2 & 1.3 & 1.4 & 1.5 & 1.6 & 2.0 \\
+2: somas de 14      &     &     & 0.0 & 0.1 & 0.2 & 0.3 & 0.4 & 0.5 & 0.6 & 1.0 & 1.1 & 1.2 & 1.3 & 1.4 & 1.5 & 1.6 \\
+3: soma da linha    &     &     &     & 0.0 & 0.1 & 0.2 & 0.3 & 0.4 & 0.5 & 0.6 & 1.0 & 1.1 & 1.2 & 1.3 & 1.4 & 1.5 \\
+4: acumulação       &     &     &     &     & 0.0 & 0.1 & 0.2 & 0.3 & 0.4 & 0.5 & 0.6 & 1.0 & 1.1 & 1.2 & 1.3 & 1.4 \\
+5: ReLU             &     &     &     &     &     &     &     &     &     &     &     & $h_0$ &  &     &     &     \\
+6: produtos $w1$    &     &     &     &     &     &     &     &     &     &     &     &     & $h_0$ &   &     &     \\
+7: $o[j]$           &     &     &     &     &     &     &     &     &     &     &     &     &     & $h_0$ &   &     \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Latência.} Uma imagem com as 7~linhas diferentes de zero precisa de 896~ciclos
+para pedir as linhas, 7 para a última atravessar os andares 1 a~7, 10 para o \emph{argmax}
+(secção~\ref{sec:argmax}) e 1 para ativar \sig{done}: $896 + 7 + 10 + 1 = 914$~ciclos desde o
+flanco que amostra \sig{start}, só 18 acima do mínimo imposto pelas memórias.
+
+\paragraph{Linhas a zero.} Uma linha da IM com os 112~píxeis a zero soma zero a todos os
+neurónios, por isso não precisa de ser lida 128~vezes. O circuito lê as 7~linhas para o
+neurónio~0, regista quais são todas zero e deixa de as pedir para os neurónios
+seguintes. Os dígitos da MNIST estão centrados na imagem e as primeiras ou as últimas
+quatro linhas de píxeis estão normalmente em branco: das 16~imagens da cadeira, 13 têm
+6~linhas da IM diferentes de zero e 3 têm~5. Com $n$ linhas diferentes de zero, a latência
+destas imagens é $25 + 127\,n$~ciclos: 787 para $n = 6$ e 660 para $n = 5$, contra 914 para
+$n = 7$. Os resultados não mudam, porque as linhas saltadas só somariam zeros.
 
 % ----------------------------------------------------------------------
 \section{Arquitetura}\label{sec:arq}
 % ----------------------------------------------------------------------
 
-O circuito segue a arquitetura genérica das notas do projeto (figura~\ref{fig:notas}): uma
-unidade de controlo com a FSM e os contadores, um \emph{datapath} e as três
-memórias~\cite{notas}. A FSM e os contadores estão em processos separados, como pedem as
-notas~\cite{notas}, e o \emph{datapath}, a unidade de controlo e o circuito de topo são
-entidades VHDL distintas~\cite{enunciado}. O circuito de topo (\sig{circuito}) tem como
-entradas \sig{clk} e \sig{reset} e como saídas \sig{done}, \sig{we}, \sig{addr} (os 4~bits
-menos significativos do endereço da OM) e \sig{dataOUT} (os 32~bits escritos na OM). O
-\sig{reset} é síncrono e ativo a~1: enquanto está a~1, a FSM fica no estado inicial e os
-registos e contadores ficam a zero; quando desce, o cálculo começa~\cite{enunciado}.
+O circuito \sig{mlp} (figura~\ref{fig:arq}) tem a unidade de controlo (\sig{control}), o
+\emph{datapath} (\sig{datapath}) e as três memórias da cadeira, em entidades VHDL
+separadas~\cite{enunciado}. A interface é a do enunciado: \sig{clk}, \sig{reset} (síncrono,
+ativo a~1), \sig{start} e \sig{img} (4~bits) à entrada; \sig{done}, \sig{result} (4~bits) e,
+para o \emph{testbench}, \sig{hValid}, \sig{hAddr} (7~bits) e \sig{hOut} (21~bits) à saída.
+Acrescentámos \sig{oValid}, \sig{oAddr} (4~bits) e \sig{oOut} (31~bits), que mostram cada
+$o[j]$ durante o \emph{argmax}, para o \emph{testbench} poder comparar também os valores de
+$o$ com o modelo. Há um único relógio e todos os registos são sensíveis ao flanco ascendente.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.45\textwidth]{Imagens/notas_arquitetura.pdf}
-\caption{Arquitetura genérica do circuito de topo, das notas do projeto~\cite{notas}.}
-\label{fig:notas}
+\resizebox{0.94\textwidth}{!}{%
+\begin{tikzpicture}[dio, x=1cm, y=1cm]
+  \node[diobox, minimum width=3.3cm, minimum height=3.5cm] (ctl) at (0,0)
+    {Unidade de controlo\\[3pt]\scriptsize FSM (5 estados)\\\scriptsize contadores $m$, $r$ e $7m$\\\scriptsize máscara das linhas\\\scriptsize etiquetas do \emph{pipeline}};
+  \node[diobox, minimum width=1.9cm] (im)  at (5.2,1.25)  {IM\\\scriptsize 7 BRAM};
+  \node[diobox, minimum width=1.9cm] (wm0) at (5.2,0)     {WM0\\\scriptsize 28 BRAM};
+  \node[diobox, minimum width=1.9cm] (wm1) at (5.2,-1.25) {WM1\\\scriptsize LUT};
+  \node[diobox, minimum width=3.3cm, minimum height=3.5cm] (dp) at (10.4,0)
+    {\emph{Datapath}\\[3pt]\scriptsize camada 0 (andares 1 a 4)\\\scriptsize camada 1 (andares 5 a 7)\\\scriptsize \emph{argmax}};
+  \draw[->] (ctl.east |- im)  -- node[diolbl, above=1pt]{im\_addr (7)} (im);
+  \draw[->] (ctl.east |- wm0) -- node[diolbl, above=1pt]{wm0\_addr (10)} (wm0);
+  \draw[->] (ctl.east |- wm1) -- node[diolbl, above=1pt]{wm1\_addr (7)} (wm1);
+  \draw[->] (im)  -- node[diolbl, above=1pt]{448} (dp.west |- im);
+  \draw[->] (wm0) -- node[diolbl, above=1pt]{896} (dp.west |- wm0);
+  \draw[->] (wm1) -- node[diolbl, above=1pt]{80}  (dp.west |- wm1);
+  % comandos e estado
+  \draw[->] ($(ctl.south)+(0.7,0)$) -- ++(0,-0.55) -| ($(dp.south)+(-0.7,0)$);
+  \node[diolbl] at (5.2,-2.3) {mac\_en, mac\_first, mac\_last, relu\_en, mul\_en, oacc\_en, clear, argmax\_go};
+  \draw[<-] ($(ctl.south)+(-0.7,0)$) -- ++(0,-1.15) -| ($(dp.south)+(0.7,0)$);
+  \node[diolbl] at (5.2,-2.9) {row\_nz, argmax\_done};
+  % entradas e saídas
+  \draw[<-] ($(ctl.west)+(0,1.2)$)  -- ++(-0.9,0) node[left]{reset};
+  \draw[<-] ($(ctl.west)+(0,0.65)$) -- ++(-0.9,0) node[left]{start};
+  \draw[<-] ($(ctl.west)+(0,0.1)$)  -- ++(-0.9,0) node[left]{img (4)};
+  \draw[->] ($(ctl.west)+(0,-0.45)$) -- ++(-0.9,0) node[left]{done};
+  \draw[->] ($(ctl.west)+(0,-1.25)$) -- ++(-0.9,0) node[left, align=right]{hValid,\\hAddr (7)};
+  \draw[->] ($(dp.east)+(0,1.0)$)  -- ++(0.9,0) node[right]{result (4)};
+  \draw[->] ($(dp.east)+(0,0.2)$)  -- ++(0.9,0) node[right]{hOut (21)};
+  \draw[->] ($(dp.east)+(0,-0.75)$) -- ++(0.9,0) node[right, align=left]{oValid, oAddr (4),\\oOut (31)};
+\end{tikzpicture}}
+\caption{Arquitetura do circuito \sig{mlp} (larguras em bits). O relógio vai a todos os blocos.}
+\label{fig:arq}
 \end{figure}
-
-As três memórias são BRAMs síncronas de 32~bits, com leitura num ciclo: um endereço posto
-num ciclo só dá o dado no ciclo seguinte~\cite{memorg, slidesFPGA}. A IM guarda $B$ no
-endereço $a = k/4$ e a WM guarda $A$ no endereço $16m + a$, por isso os endereços saem
-diretamente dos contadores: \sig{im\_addr} $= k$ e \sig{wm\_addr} $= m \,\&\, k$ (4~bits de~$m$
-seguidos de 4~bits de~$k$)~\cite{memorg}. O resultado $C[m]$ é escrito no endereço~$m$ da OM.
-As memórias da cadeira têm endereços de 10~bits; os bits de cima ficam a zero.
 
 \subsection{\emph{Datapath}}
 
-A figura~\ref{fig:datapath} mostra o \emph{datapath}. Os dois multiplicadores fazem $p_0$ e
-$p_1$ no ciclo~C1 e $p_2$ e $p_3$ no ciclo~C2, por isso cada um tem à entrada dois
-\emph{multiplexers} de 8~bits comandados por \sig{sel\_mul}. O somador partilhado tem à
-entrada dois \emph{multiplexers} de 3~entradas, comandados por \sig{sel\_add}, que escolhem
-entre $R1+R2$ (C2 e~C3), $R3+R4$ (C4) e $R5+acc$ (C5).
+A figura~\ref{fig:datapath} mostra o \emph{datapath} e a tabela~\ref{tab:recursos} conta os
+seus registos, operadores e \emph{multiplexers}. Não há partilha de operadores: cada operação
+da tabela~\ref{tab:andares} tem a sua unidade, e por isso quase não há \emph{multiplexers}. Os
+que existem são o que carrega $R$ em vez de $acc + R$ na primeira linha de cada neurónio, a
+ReLU (comandada pelo bit de sinal de $acc_f$: a saída é $0$ ou os 21~bits menos
+significativos) e o que escolhe o $o[j]$ a comparar no \emph{argmax}.
 
 \begin{figure}[H]
 \centering
 \resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[dio, x=1cm, y=1cm,
     mux/.style={draw, fill=white, trapezium, trapezium angle=70, shape border rotate=270,
-                minimum height=1.4cm, minimum width=0.55cm, inner sep=1pt, font=\fontfamily{phv}\selectfont\scriptsize},
-    reg/.style={diobox, minimum width=1.1cm, minimum height=0.6cm}]
-  \node[diobox, minimum width=1.6cm] (wm) at (0,2.2) {WM\\(32 bits)};
-  \node[diobox, minimum width=1.6cm] (im) at (0,-0.2) {IM\\(32 bits)};
-  \node[mux] (mx1) at (2.6,2.6) {};
-  \node[mux] (mx2) at (2.6,-0.6) {};
-  \node[diolbl, align=center] at (2.6,3.75) {2 MUX 2:1\\$a_0, b_0 \mid a_2, b_2$};
-  \node[diolbl, align=center] at (2.6,-1.75) {2 MUX 2:1\\$a_1, b_1 \mid a_3, b_3$};
-  \draw[->] (wm.east) -- ++(0.6,0) |- ($(mx1.west)+(0,0.25)$);
-  \draw[->] (im.east) -- ++(0.9,0) |- ($(mx1.west)+(0,-0.25)$);
-  \draw[->] ($(wm.east)+(0.6,0)$) |- ($(mx2.west)+(0,0.25)$);
-  \draw[->] ($(im.east)+(0.9,0)$) |- ($(mx2.west)+(0,-0.25)$);
-  \node[diobox, minimum width=1.2cm] (mul1) at (4.6,2.6) {MUL1\\$8\times8$};
-  \node[diobox, minimum width=1.2cm] (mul2) at (4.6,-0.6) {MUL2\\$8\times8$};
-  \draw[->] (mx1) -- (mul1); \draw[->] (mx2) -- (mul2);
-  \node[reg] (r1) at (6.6,2.6) {R1};
-  \node[reg] (r2) at (6.6,-0.6) {R2};
-  \draw[->] (mul1) -- node[diolbl, above=1pt]{16} (r1);
-  \draw[->] (mul2) -- node[diolbl, above=1pt]{16} (r2);
-  \node[mux] (mxa) at (8.8,2.0) {};
-  \node[mux] (mxb) at (8.8,0.0) {};
-  \node[diolbl] at (8.8,3.0) {MUX A};
-  \node[diolbl] at (8.8,-1.0) {MUX B};
-  \draw[->] (r1.east) -- ++(0.6,0) |- ($(mxa.west)+(0,0.4)$);
-  \draw[->] (r2.east) -- ++(0.6,0) |- ($(mxb.west)+(0,-0.4)$);
-  \node[diolbl, anchor=east] at ($(mxa.west)+(-0.05,0)$) {R3};
-  \node[diolbl, anchor=east] at ($(mxa.west)+(-0.05,-0.4)$) {R5};
-  \node[diolbl, anchor=east] at ($(mxb.west)+(-0.05,0.4)$) {R4};
-  \node[diolbl, anchor=east] at ($(mxb.west)+(-0.05,0)$) {acc};
-  \node[diobox, minimum width=0.9cm, minimum height=1.6cm] (add) at (10.6,1.0) {$+$\\22};
-  \draw[->] (mxa.east) -- ++(0.4,0) |- ($(add.west)+(0,0.4)$);
-  \draw[->] (mxb.east) -- ++(0.4,0) |- ($(add.west)+(0,-0.4)$);
-  \node[reg] (r3) at (12.8,2.7) {R3 (17)};
-  \node[reg] (r4) at (12.8,1.6) {R4 (17)};
-  \node[reg] (r5) at (12.8,0.5) {R5 (18)};
-  \node[reg] (acc) at (12.8,-0.6) {acc (22)};
-  \draw (add.east) -- ++(0.5,0) coordinate (bus);
-  \draw[->] (bus) |- (r3.west); \draw[->] (bus) |- (r4.west);
-  \draw[->] (bus) |- (r5.west); \draw[->] (bus) |- (acc.west);
-  \node[diobox, minimum width=1.1cm] (relu) at (12.8,-2.0) {ReLU};
-  \draw[->] (acc) -- (relu);
-  \node[diobox, minimum width=1.2cm] (om) at (10.6,-2.0) {OM};
-  \draw[->] (relu) -- node[diolbl, above=1pt]{32} (om);
-  % Control signals
-  \node[diolbl, text=gray] at (2.6,4.35) {sel\_mul};
-  \node[diolbl, text=gray] at (6.6,3.25) {en\_p};
-  \node[diolbl, text=gray] at (8.8,3.45) {sel\_add};
-  \node[diolbl, text=gray, align=left, anchor=west] at (13.5,1.1) {en\_r3, en\_r4,\\en\_r5, en\_acc,\\clr\_acc};
+                minimum height=0.55cm, minimum width=1.2cm, inner sep=1pt},
+    cut/.style={dashed, gray, line width=0.4pt}]
+  % ================= camada 0 =================
+  \node[diobox, minimum width=1.4cm] (im)  at (0,0.75)  {IM\\\scriptsize 448};
+  \node[diobox, minimum width=1.4cm] (wm0) at (0,-0.75) {WM0\\\scriptsize 896};
+  \node[diobox, minimum width=1.5cm, minimum height=2.4cm] (mul0) at (2.3,0) {112 $\times$\\\scriptsize $4 \times 8$};
+  \node[dioreg] (p)   at (4.2,0) {$P$\\\scriptsize $112 \times 12$};
+  \node[diobox, minimum width=1.5cm] (s14) at (6.1,0) {8 somas\\de 14};
+  \node[dioreg] (s)   at (8.0,0) {$S$\\\scriptsize $8 \times 16$};
+  \node[diobox, minimum width=1.4cm] (s8)  at (9.8,0) {soma\\das 8};
+  \node[dioreg] (r)   at (11.5,0) {$R$\\\scriptsize 19};
+  \node[diobox, minimum width=0.9cm, minimum height=1.5cm] (add) at (13.4,0) {$+$};
+  \node[dioreg] (acc) at (15.3,0) {$acc$\\\scriptsize 22};
+  \node[dioreg] (accf) at (15.3,1.45) {$acc_f$\\\scriptsize 22};
+  \node[mux] (mxf) at (11.5,-1.5) {};
+  \draw[->] (im.east)  -- (mul0.west |- im);
+  \draw[->] (wm0.east) -- (mul0.west |- wm0);
+  \draw[->] (mul0) -- (p); \draw[->] (p) -- (s14); \draw[->] (s14) -- (s);
+  \draw[->] (s) -- (s8); \draw[->] (s8) -- (r);
+  \draw[->] (r.east) -- ++(0.4,0) |- ($(add.west)+(0,0.4)$);
+  \draw[->] (mxf.east) -- ++(0.75,0) |- ($(add.west)+(0,-0.4)$);
+  \draw[->] (add) -- (acc);
+  \draw[->] ($(add.east)+(0.45,0)$) |- (accf.west);
+  \fill ($(add.east)+(0.45,0)$) circle (1.3pt);
+  \draw[->] (acc.east) -- ++(0.5,0) |- (10.2,-2.45) |- ($(mxf.west)+(0,-0.3)$);
+  \node[diolbl, anchor=east] at ($(mxf.west)+(-0.05,0.3)$) {0};
+  \draw ($(mxf.west)+(0,0.3)$) -- ++(-0.12,0);
+  % deteção de linha a zero
+  \node[diobox, minimum width=1.5cm, minimum height=0.7cm] (zd) at (2.3,2.2) {$= 0$?};
+  \node[dioreg, minimum height=0.7cm] (nz) at (4.2,2.2) {$nz$\,\scriptsize (1)};
+  \draw[->] ($(im.east)+(0.3,0)$) |- (zd.west);
+  \fill ($(im.east)+(0.3,0)$) circle (1.3pt);
+  \draw[->] (zd) -- (nz);
+  \draw[->] (nz.east) -- ++(0.9,0) node[dioctl, right, text=black]{row\_nz};
+  % comandos
+  \node[dioctl] at (12.75,-1.85) {mac\_first};
+  \node[dioctl] at (15.3,-0.7) {mac\_en};
+  \node[dioctl] at (15.3,2.15) {mac\_last};
+  % andares
+  \foreach \x in {5.15, 8.9, 12.45} \draw[cut] (\x,3.0) -- (\x,-2.75);
+  \node[dioctl] at (2.3,3.0) {andar 1};
+  \node[dioctl] at (7.05,3.0) {andar 2};
+  \node[dioctl] at (10.65,3.0) {andar 3};
+  \node[dioctl] at (14.4,3.0) {andar 4};
+  % ================= camada 1 e argmax =================
+  \node[diobox, minimum width=1.3cm] (relu) at (0,-5.0) {ReLU};
+  \node[dioreg] (h)   at (1.9,-5.0) {$h$\\\scriptsize 21};
+  \node[diobox, minimum width=1.4cm] (wm1) at (0,-6.7) {WM1\\\scriptsize 80};
+  \node[dioreg] (w1)  at (1.9,-6.7) {$w1$\\\scriptsize $10 \times 8$};
+  \node[diobox, minimum width=1.5cm, minimum height=1.5cm] (mul1) at (4.0,-5.0) {10 $\times$\\\scriptsize $8 \times 22$};
+  \node[dioreg] (q)   at (5.9,-5.0) {$q$\\\scriptsize $10 \times 29$};
+  \node[diobox, minimum width=0.9cm] (sh) at (7.5,-5.0) {$\gg 5$};
+  \node[diobox, minimum width=1.0cm, minimum height=1.5cm] (add1) at (9.1,-5.0) {10 $+$};
+  \node[dioreg, minimum width=1.5cm] (o) at (11.0,-5.0) {$o[0 \dots 9]$\\\scriptsize $10 \times 31$};
+  \node[mux, minimum width=1.7cm] (mxo) at (12.9,-5.0) {};
+  \node[diobox, minimum width=0.9cm] (cmp) at (14.5,-5.0) {$>$};
+  \node[dioreg] (best) at (14.5,-6.7) {$best$\\\scriptsize 31};
+  \node[dioreg, minimum width=1.4cm] (res) at (16.5,-5.0) {$j_{max}$, $result$\\\scriptsize $2 \times 4$};
+  \node[dioreg] (j) at (12.9,-6.7) {$j$\\\scriptsize 4};
+  % ligação entre as camadas
+  \draw[->] (accf.east) -- ++(1.2,0) |- (-1.5,-3.6) |- (relu.west);
+  \draw[->] (relu) -- (h);
+  \draw[->] (h) -- (mul1.west |- h);
+  \draw[->] (wm1) -- (w1);
+  \draw[->] (w1.east) -| (mul1.south);
+  \draw[->] (mul1) -- (q); \draw[->] (q) -- (sh);
+  \draw[->] (sh.east) -- ++(0.25,0) |- ($(add1.west)+(0,0.4)$);
+  \draw[->] (add1) -- (o);
+  \draw[->] (o.east) -- (mxo.west);
+  \draw[->] ($(o.east)+(0.22,0)$) |- (8.2,-6.15) |- ($(add1.west)+(0,-0.4)$);
+  \fill ($(o.east)+(0.22,0)$) circle (1.3pt);
+  \draw[->] (mxo.east) -- (cmp.west);
+  \draw[->] ($(mxo.east)+(0.3,0)$) |- ($(best.west)+(0,0.25)$);
+  \fill ($(mxo.east)+(0.3,0)$) circle (1.3pt);
+  \draw[->] (best.north) -- (cmp.south);
+  \draw[->] (cmp) -- (res);
+  \draw[->] (j.north) -- (mxo.south);
+  \draw[->] (j.south) -- ++(0,-0.45) -| (res.south);
+  \draw[->] (res.east) -- ++(0.6,0) node[dioctl, right, text=black]{result};
+  \draw[->] (h.north) -- ++(0,0.55) node[dioctl, above, text=black]{hOut};
+  \node[diolbl] at (12.9,-4.05) {MUX 10:1};
+  % comandos
+  \node[dioctl] at (1.9,-7.4) {relu\_en};
+  \node[dioctl] at (5.9,-5.7) {mul\_en};
+  \node[dioctl] at (11.0,-4.3) {oacc\_en, clear};
+  \node[dioctl] at (14.5,-7.4) {argmax\_go};
+  % andares
+  \foreach \x in {2.95, 6.75, 12.0} \draw[cut] (\x,-4.0) -- (\x,-7.6);
+  \node[dioctl] at (0.9,-7.9) {andar 5};
+  \node[dioctl] at (4.9,-7.9) {andar 6};
+  \node[dioctl] at (9.4,-7.9) {andar 7};
+  \node[dioctl] at (14.6,-7.9) {\emph{argmax}};
 \end{tikzpicture}}
-\caption{\emph{Datapath} do circuito apresentado (larguras em bits). As entradas dos
-\emph{multiplexers} A e B marcadas com um nome vêm dos registos com esse nome.}
+\caption{\emph{Datapath} (larguras em bits). As caixas a cinzento são registos; os nomes a
+cinzento são os comandos da unidade de controlo. Em cima, a camada~0; em baixo, a camada~1 e
+o \emph{argmax}.}
 \label{fig:datapath}
 \end{figure}
 
-O \emph{datapath} tem 6 registos ($R1$ e $R2$ de 16~bits, $R3$ e $R4$ de 17, $R5$ de 18 e
-$acc$ de 22) e 6 \emph{multiplexers} (quatro de 2~entradas e 8~bits nos multiplicadores, dois
-de 3~entradas e 22~bits no somador). A ReLU é mais um \emph{multiplexer}: se o bit de sinal
-de~$acc$ for~1, a saída é~0; caso contrário, é $acc$ estendido a 32~bits. Todos os registos são
-sensíveis ao flanco ascendente de \sig{clk} e têm \emph{reset} síncrono~\cite{enunciado}.
+\begin{table}[H]
+\centering
+\caption{Registos, operadores e \emph{multiplexers} do \emph{datapath} (2318~bits de registos).}
+\label{tab:recursos}
+\small
+\begin{tabular}[t]{lr}
+\toprule
+Registos & N.º $\times$ bits \\
+\midrule
+$P$ (produtos da camada 0)         & $112 \times 12$ \\
+$S$ (somas de 14 produtos)         & $8 \times 16$ \\
+$R$ (soma de uma linha)            & $1 \times 19$ \\
+$acc$, $acc_f$                     & $2 \times 22$ \\
+$h$                                & $1 \times 21$ \\
+$w1$ (linha da WM1)                & $1 \times 80$ \\
+$q$ (produtos da camada 1)         & $10 \times 29$ \\
+$o[0 \dots 9]$                     & $10 \times 31$ \\
+$best$ e saída \sig{oOut}          & $2 \times 31$ \\
+$j$, $j_{max}$, $result$, \sig{oAddr} & $4 \times 4$ \\
+$nz$ e 3 bits de estado do \emph{argmax} & $4 \times 1$ \\
+\bottomrule
+\end{tabular}\hspace{0.6cm}
+\begin{tabular}[t]{lr}
+\toprule
+Operadores e \emph{multiplexers} & N.º \\
+\midrule
+Multiplicadores de $4 \times 8$ bits (LUT)          & 112 \\
+Somadores da árvore (16 e 19 bits)                  & 111 \\
+Somador de 22 bits ($acc$)                          & 1 \\
+Multiplicadores de $8 \times 22$ bits (DSP)         & 10 \\
+Somadores de 31 bits ($o[j]$)                       & 10 \\
+Comparador de 31 bits (\emph{argmax})               & 1 \\
+Detetor de zero de 448 bits                         & 1 \\
+Incrementador de 4 bits ($j$)                       & 1 \\
+\emph{Multiplexer} 2:1 de 22 bits (primeira linha)  & 1 \\
+\emph{Multiplexer} 2:1 de 21 bits (ReLU)            & 1 \\
+\emph{Multiplexer} 10:1 de 31 bits ($o[j]$)         & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Número de bits}\label{sec:larguras}
 
-Todas as contas são feitas em complemento para dois sem perda de precisão~\cite{enunciado}.
-Cada elemento de $A$ e de~$B$ está entre $-128$ e~$127$, por isso o maior valor absoluto de um
-produto é $(-128)\times(-128) = 2^{14}$. A tabela~\ref{tab:larguras} mostra o intervalo de cada
-valor intermédio e o número mínimo de bits que o representa.
+Os píxeis são números sem sinal de 4~bits e os pesos estão em complemento para dois com
+8~bits~\cite{enunciado}. A tabela~\ref{tab:larguras} mostra o intervalo de cada valor
+intermédio no pior caso e o número mínimo de bits que o representa sem perda de precisão: um
+intervalo $[-a,\ b]$ precisa de $n$ bits em complemento para dois com
+$2^{n-1} \geq \max(a,\ b + 1)$.
 
 \begin{table}[H]
 \centering
-\caption{Intervalo e número mínimo de bits dos valores intermédios.}
+\caption{Intervalo no pior caso e número mínimo de bits de cada valor.}
 \label{tab:larguras}
+\small
 \begin{tabular}{llr}
 \toprule
 Valor & Intervalo & Bits \\
 \midrule
-Produto $p_i$           & $[-16\,256,\ 2^{14}=16\,384]$ & 16 \\
-$p_0+p_1$, $p_2+p_3$    & $[-32\,512,\ 2^{15}]$         & 17 \\
-$p_0+p_1+p_2+p_3$       & $[-65\,024,\ 2^{16}]$         & 18 \\
-$acc$ (64 produtos)     & $[-1\,040\,384,\ 2^{20}]$     & 22 \\
+Produto $w0 \cdot Input$                  & $[-1\,920,\ 1\,905]$                 & 12 \\
+Soma de 14 produtos ($S$)                 & $[-26\,880,\ 26\,670]$               & 16 \\
+Soma de uma linha, 112 produtos ($R$)     & $[-215\,040,\ 213\,360]$             & 19 \\
+Soma de um neurónio, 784 produtos ($acc$) & $[-1\,505\,280,\ 1\,493\,520]$       & 22 \\
+$h = \mathrm{ReLU}(acc)$                  & $[0,\ 1\,493\,520]$                  & 21 (sem sinal) \\
+Produto $q = w1 \cdot h$                  & $[-191\,170\,560,\ 189\,677\,040]$   & 29 \\
+$q \gg 5$                                 & $[-5\,974\,080,\ 5\,927\,407]$       & 24 \\
+$o[j]$, 128 parcelas                      & $[-764\,682\,240,\ 758\,708\,096]$   & 31 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Em cada caso, o limite superior é uma potência de dois, $2^{n}$, que precisa de $n+2$ bits em
-complemento para dois: com $n+1$ bits o maior valor representável seria $2^{n}-1$. No pior
-caso (todos os elementos a $-128$), o acumulador chega a $64 \times 2^{14} = 2^{20}$ e
-precisa de 22~bits. A saída $C[m]$ tem 32~bits~\cite{enunciado}: depois da ReLU é sempre
-positiva ou nula e é estendida com zeros.
+Estas larguras servem para quaisquer pesos de 8~bits. Com os pesos da cadeira
+($w0 \in [-32,\ 15]$ e $w1 \in [-32,\ 40]$) os valores são muito menores (nas 16~imagens,
+$acc \in [-7646,\ 2394]$ e $o \in [-235,\ 1957]$), mas mantivemos as larguras do pior caso
+para o circuito não perder precisão com outros conteúdos das memórias; os casos extremos da
+secção~\ref{sec:extremos} testam-nas.
+
+\paragraph{Divisão por 32.} O modelo de \emph{software} da cadeira~\cite{modelo} tem três
+modos para a divisão por~32 e usa por omissão o deslocamento aritmético de 5~bits de cada
+produto, que é o que um circuito faz quando descarta os 5~bits menos significativos. O nosso
+circuito faz o mesmo: liga os bits 28 a~5 de $q$ ao somador, sem lógica. Com produtos
+negativos, o deslocamento arredonda para $-\infty$ e a divisão inteira do~C arredonda para
+zero; nas 16~imagens da cadeira os valores de $o$ dos dois modos diferem no máximo em
+5~unidades e as classes são as mesmas.
+
+\subsection{Memórias, $h$, $o$ e \emph{argmax}}\label{sec:argmax}
+
+\paragraph{Endereços.} O endereço da IM é $8\,img + r$, a concatenação de \sig{img} com o
+contador de linhas $r$ (3~bits). O da WM0 é $7m + r$: um registo de 10~bits guarda $7m$ e
+avança 7 no fim de cada neurónio, por isso basta um somador e não é preciso um multiplicador.
+O da WM1 é $m$, lido da etiqueta do andar~4.
+
+\paragraph{Leitura da IM.} Na primeira simulação no Vivado com as memórias da cadeira, os
+valores de $h$ não coincidiam com os do modelo. A IM usa a macro \sig{BRAM\_SINGLE\_MACRO}
+com palavras de 64~bits~\cite{ug953}; acima de 36~bits, a macro lê duas palavras de 32~bits
+da BRAM e põe a do endereço mais baixo na metade mais significativa, como confirmámos no
+código VHDL da macro e na simulação. Como os valores iniciais
+da IM estão escritos com $Input[k]$ nos bits menos significativos de cada palavra de 64~bits,
+cada banco chega ao circuito com as duas metades de 32~bits trocadas em relação à figura~2 do
+enunciado. O circuito \sig{mlp} troca-as de volta na ligação da IM ao \emph{datapath}; são só
+fios. A WM0 (palavras de 32~bits) e a WM1 são lidas como o enunciado descreve.
+
+\paragraph{$h$ e $o$ em registos.} O enunciado não dá memória para $h$ nem para $o$. Como as
+camadas se sobrepõem, cada $h[m]$ é consumido pela camada~1 no ciclo a seguir a ficar pronto,
+por isso basta um registo de 21~bits; guardar os 128~valores numa memória só acrescentaria
+ciclos. Os 10~valores de $o$ são atualizados todos no mesmo ciclo, o que exige 10~registos
+de 31~bits: uma memória só daria acesso a um valor por ciclo.
+
+\paragraph{\emph{Argmax}.} O \emph{argmax} é sequencial: carrega $o[0]$ em $best$ e compara
+depois um $o[j]$ por ciclo, de $j = 1$ a~9. Como a comparação é estrita ($o[j] > best$), em
+caso de empate fica o primeiro máximo~\cite{enunciado}. Uma cadeia combinatória de
+9~comparadores foi um dos caminhos críticos da primeira versão; a versão sequencial usa um
+comparador e custa 10~ciclos em~914.
 
 \subsection{Unidade de controlo}
 
-A unidade de controlo é uma máquina de Moore com 8 estados (figura~\ref{fig:fsm}): as saídas
-dependem só do estado~\cite{slidesSynth} e dos contadores, que também são registos de
-estado. A única entrada é o \sig{reset} síncrono, por isso nenhuma saída depende diretamente de
-uma entrada, como aconteceria numa máquina de Mealy. Cada estado corresponde a um ciclo do
-escalonamento, que é a forma mais simples de controlar uma sequência de duração
-conhecida~\cite{slidesArch}. Os contadores estão fora da descrição da FSM, como
-pedem as notas~\cite{notas}: $k$ (palavra dentro da linha, 4~bits), $m$ (saída a calcular,
-4~bits) e $o$ (endereço de escrita na OM, 4~bits).
+A unidade de controlo tem uma FSM de 5~estados (figura~\ref{fig:fsm}), os contadores das
+linhas e dos neurónios e um registo de deslocamento com as etiquetas de cada linha que está
+no \emph{pipeline}: válida, primeira ou última linha do neurónio, e o índice $m$. Os comandos
+do \emph{datapath} saem dessas etiquetas e não do estado da FSM: \sig{mac\_en},
+\sig{mac\_first} e \sig{mac\_last} da etiqueta do andar~4, \sig{relu\_en} da do andar~5
+(só na última linha), \sig{mul\_en} e \sig{hValid} da do andar~6 e \sig{oacc\_en} da do
+andar~7. É isto que permite ao controlo pedir as linhas do neurónio $m+1$ enquanto o
+neurónio~$m$ ainda atravessa o \emph{pipeline}.
 
 \begin{figure}[H]
 \centering
+\resizebox{0.97\textwidth}{!}{%
 \begin{tikzpicture}[dio, x=1cm, y=1cm]
-  \node[diostate, minimum width=1.5cm] (ld) at (0,0) {S\_LOAD};
-  \node[diostate, minimum width=1.3cm] (c1) at (2.4,0) {S\_C1};
-  \node[diostate, minimum width=1.3cm] (c2) at (4.6,0) {S\_C2};
-  \node[diostate, minimum width=1.3cm] (c3) at (6.8,0) {S\_C3};
-  \node[diostate, minimum width=1.3cm] (c4) at (9.0,0) {S\_C4};
-  \node[diostate, minimum width=1.3cm] (c5) at (11.2,0) {S\_C5};
-  \node[diostate, minimum width=1.6cm] (wr) at (11.2,-1.8) {S\_WRITE};
-  \node[diostate, minimum width=1.5cm] (dn) at (8.4,-1.8) {S\_DONE};
-  \draw[<-] (ld.west) -- ++(-0.8,0) node[left]{reset};
-  \draw[->] (ld) -- (c1); \draw[->] (c1) -- (c2); \draw[->] (c2) -- (c3);
-  \draw[->] (c3) -- (c4); \draw[->] (c4) -- (c5);
-  \draw[->] (c5.north) -- ++(0,0.7) -| node[diolbl, pos=0.25, above=1pt]{caso contrário} (c1.north);
-  \draw[->] (c5) -- node[diolbl, right=2pt]{$k=0 \wedge m=0$} (wr);
-  \draw[->] (wr) -- (dn);
-  \draw[->] (dn.south west) .. controls +(-0.6,-0.7) and +(0.6,-0.7) .. (dn.south east);
-\end{tikzpicture}
-\caption{Diagrama de estados da unidade de controlo (máquina de Moore, 8 estados). Os
-contadores $k$ e $m$ avançam no estado S\_C4; depois da última iteração voltam ambos a~0.}
+  \node[diostate, minimum width=1.6cm] (idle) at (0,0)    {S\_IDLE};
+  \node[diostate, minimum width=1.6cm] (run)  at (3.3,0)  {S\_RUN};
+  \node[diostate, minimum width=1.6cm] (wait) at (7.2,0)  {S\_WAIT};
+  \node[diostate, minimum width=2.0cm] (amx)  at (11.1,0) {S\_ARGMAX};
+  \node[diostate, minimum width=1.6cm] (fin)  at (14.8,0) {S\_FIN};
+  \draw[<-] (idle.west) -- ++(-0.8,0) node[left]{reset};
+  \draw[->] (idle) -- node[diolbl, above=1pt]{start} (run);
+  \draw[->] (run) -- node[diolbl, above=1pt, align=center]{última linha\\de $m = 127$} (wait);
+  \draw[->] (wait) -- node[diolbl, above=1pt, align=center]{$o[j]$ com\\$h[127]$} (amx);
+  \draw[->] (amx) -- node[diolbl, above=1pt]{argmax\_done} (fin);
+  \draw[->] (fin.south) -- ++(0,-0.75) -| node[diolbl, pos=0.25, below=1pt]{start (nova imagem, sem \emph{reset})} (run.south);
+  \node[diolbl] at (3.3,0.75) {uma linha por ciclo};
+  \node[diolbl] at (14.8,0.75) {done $= 1$};
+\end{tikzpicture}}
+\caption{Diagrama de estados da unidade de controlo. Sem a condição indicada, a FSM fica no
+mesmo estado. \sig{done} só está a~1 em S\_FIN.}
 \label{fig:fsm}
 \end{figure}
 
-Em cada estado, a FSM ativa os \emph{enables} e os seletores das transferências da
-tabela~\ref{tab:sched5}: \sig{en\_p} em S\_C1; \sig{sel\_mul}, \sig{en\_p} e \sig{en\_r3} em
-S\_C2; \sig{en\_r4} em S\_C3; \sig{sel\_add}~$=01$ e \sig{en\_r5} em S\_C4; \sig{sel\_add}~$=10$
-e \sig{en\_acc} em S\_C5. Dois pormenores vêm das memórias síncronas e da escrita na OM:
+Em S\_RUN, o controlo pede uma linha por ciclo; depois da última linha do neurónio~127 espera
+em S\_WAIT que o \emph{pipeline} esvazie, e em S\_ARGMAX que o \emph{datapath} percorra os
+10~valores de $o$. \sig{done} fica a~1 em S\_FIN até um novo \sig{start}, que limpa os
+$o[j]$ e recomeça sem \emph{reset}~\cite{enunciado}. O \sig{reset} é síncrono e põe a FSM em
+S\_IDLE e as etiquetas a zero. Os registos do \emph{datapath} não precisam de \emph{reset},
+porque cada um é escrito antes de ser lido. \sig{done} e os comandos dependem só de registos
+(o estado e as etiquetas); a única saída que depende diretamente de uma entrada é
+\sig{clear}, ativa no ciclo em que o \sig{start} é aceite.
 
-\begin{itemize}
-\item O contador $k$ avança no estado S\_C4. Durante S\_C5 o endereço já é o da palavra
-seguinte, e a memória entrega essa palavra a tempo do ciclo~C1 da iteração seguinte; a palavra
-atual mantém-se nas saídas das memórias durante C1 e~C2, os dois ciclos em que é usada.
-\item O resultado da saída~$m$ é escrito na OM no ciclo~C1 da primeira iteração da
-saída~$m+1$ (com $k=0$), o mesmo ciclo em que \sig{clr\_acc} limpa o acumulador. A escrita
-usa o valor de $acc$ antes do flanco, por isso não há conflito. A última saída, $C[15]$, é
-escrita no estado S\_WRITE, e \sig{done} só fica a~1 no estado seguinte, S\_DONE, depois dessa
-escrita~\cite{enunciado}.
-\end{itemize}
+Para saltar as linhas a zero, o controlo tem uma máscara de 7~bits, um por linha da IM da
+imagem, toda a~1 no arranque. O \emph{datapath} regista com os produtos se os 448~bits da
+linha são todos zero (\sig{row\_nz}); nesse caso o bit da linha é apagado e ela deixa de ser
+pedida. Enquanto não se sabe se uma linha é zero, é tratada como diferente de zero: não há um
+passo prévio de análise da imagem, e uma imagem sem linhas a zero demora os mesmos
+914~ciclos.
+
+\subsection{Ligação à placa}
+
+O circuito de topo \sig{fpga\_mlp} liga o \sig{mlp} à Basys~3 como pede o
+enunciado~\cite{enunciado}: SW3 a SW0 escolhem a imagem, BTNC é o \sig{start} e BTNU o
+\sig{reset}; o dígito mais à esquerda do \emph{display} mostra a imagem escolhida e o mais à
+direita a classe, e LD0 acende com \sig{done}. Os botões e os interruptores são entradas
+assíncronas, por isso passam por dois registos de sincronização; os botões passam ainda pelo
+\emph{debouncer} do laboratório~0, e cada pressão de BTNC dá um impulso de \sig{start} de um
+ciclo. O \emph{debouncer}, o controlador do \emph{display} e as restrições dos pinos vêm dos
+ficheiros do laboratório~0~\cite{lab0, basys3}. O relógio é o de \SI{100}{\mega\hertz} da
+placa, sem divisão.
 
 % ----------------------------------------------------------------------
-\section{Verificação por simulação}\label{sec:sim}
+\section{Verificação}\label{sec:verificacao}
 % ----------------------------------------------------------------------
 
-O circuito é demonstrado só por simulação~\cite{enunciado}. O \emph{testbench}
-(\sig{tb\_circuito}) tem os valores esperados de $C$ para cada conjunto de memórias,
-calculados por um modelo em \emph{software} que confirmámos contra os comentários de cada
-ficheiro \sig{OMemC} da página da cadeira. O \emph{testbench} compara-os com o que o circuito
-põe em \sig{dataOUT} e verifica ainda:
+\subsection{\emph{Testbench} e imagens da cadeira}
 
-\begin{itemize}
-\item exatamente 16 escritas na OM, nos endereços 0 a~15 por ordem;
-\item \sig{done} só a~1 depois da última escrita, e \sig{we} a~0 a partir daí;
-\item a latência, em ciclos de relógio;
-\item um segundo cálculo, com um \emph{reset} a meio do primeiro, que tem de dar os mesmos
-resultados.
-\end{itemize}
+O \emph{testbench} \sig{tb\_mlp} classifica as 16~imagens da IM, uma a seguir à outra e sem
+\emph{reset} entre elas. Para cada imagem compara com o modelo de \emph{software} da
+cadeira~\cite{modelo} os 128~valores de $h$ (por ordem, através de \sig{hValid},
+\sig{hAddr} e \sig{hOut}), os 10~valores de $o$ e a classe: 2224~valores no total. No fim
+indica o número de classificações certas e a latência de cada imagem, e falha se alguma
+imagem demorar mais do que 914~ciclos. Os valores de referência foram calculados com o modelo
+no modo de divisão por omissão.
 
-Além dos dez conjuntos da cadeira (\sig{mems0} a \sig{mems9}), fizemos quatro conjuntos com
-os casos extremos que o enunciado pede~\cite{enunciado} (tabela~\ref{tab:extremos}).
+Na simulação comportamental, as 16~classificações estão certas e não há nenhuma diferença
+em $h$ nem em $o$ (tabela~\ref{tab:imagens}). Um segundo \emph{testbench},
+\sig{tb\_fpga\_mlp}, usa o circuito de topo da placa: escolhe cada imagem nos interruptores,
+carrega em BTNC, espera por LD0 e lê a classe nos segmentos do \emph{display}; as 16~classes
+mostradas são as do modelo.
 
 \begin{table}[H]
 \centering
-\caption{Casos extremos testados: valores de $A$ e de $B$, acumulação e saída escrita na OM.}
+\caption{Classe e latência das 16~imagens da cadeira na simulação comportamental.}
+\label{tab:imagens}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{l*{16}{c}}
+\toprule
+Imagem                 & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10 & 11 & 12 & 13 & 14 & 15 \\
+\midrule
+Classe (modelo e circuito) & 6 & 9 & 9 & 2 & 9 & 4 & 4 & 8 & 7 & 0 & 1 & 3 & 5 & 8 & 0 & 6 \\
+Linhas diferentes de zero  & 6 & 6 & 6 & 5 & 6 & 6 & 6 & 6 & 6 & 5 & 6 & 6 & 6 & 6 & 5 & 6 \\
+Latência (ciclos)          & 787 & 787 & 787 & 660 & 787 & 787 & 787 & 787 & 787 & 660 & 787 & 787 & 787 & 787 & 660 & 787 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Casos extremos}\label{sec:extremos}
+
+As imagens e os pesos da cadeira ficam longe dos limites da tabela~\ref{tab:larguras}. Para
+os casos extremos que o enunciado pede~\cite{enunciado}, o \emph{testbench}
+\sig{tb\_mlp\_ext} repete as mesmas comparações com memórias sintéticas, com a mesma
+interface das da cadeira e ligadas ao circuito por uma configuração VHDL, sem alterar o
+circuito. Os valores esperados vêm do mesmo modelo. A tabela~\ref{tab:extremos} resume os
+casos.
+
+\begin{table}[H]
+\centering
+\caption{Casos extremos (16~imagens sintéticas). Em todos, $h$, $o$ e a classe são iguais aos
+do modelo.}
 \label{tab:extremos}
-\begin{tabular}{llrrr}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{3.9cm}>{\raggedright\arraybackslash}p{6.2cm}>{\raggedright\arraybackslash}p{5.7cm}}
 \toprule
-Conjunto & Linhas de $A$ & $B$ & $acc_m$ & $C[m]$ \\
+Caso & Memórias & Resultado \\
 \midrule
-E1 & todas a $-128$             & $-128$ & $1\,048\,576 = 2^{20}$ & $1\,048\,576$ \\
-E2 & todas a $+127$             & $+127$ & $1\,032\,256$          & $1\,032\,256$ \\
-E3 & todas a $+127$             & $-128$ & $-1\,040\,384$         & $0$ \\
-E4 & $-128$, $+127$, $0$, $-1$, & $-128$ & $1\,048\,576$, $-1\,040\,384$, & $1\,048\,576$, $0$, \\
-   & repetidas                  &        & $0$, $8\,192$          & $0$, $8\,192$ \\
+Acumulação máxima & neurónio 0 com os 784 pesos a 127; imagem toda a 15 & $h[0] = 1\,493\,520$, o maior valor possível \\
+Acumulação mínima e ReLU de uma soma negativa & neurónio 1 com os pesos a $-128$; imagem toda a 15 & $acc = -1\,505\,280$ e $h[1] = 0$ \\
+Maior e menor $o$ & 119 neurónios com os pesos a 127; $w1[3]$ e $w1[7]$ a 127, $w1[9]$ a $-128$; imagem toda a 15 & $o[3] = 705\,495\,913$ e $o[9] = -711\,051\,060$, 93\,\% dos limites: usam os 31~bits \\
+Empate no \emph{argmax} & $o[3] = o[7]$ em 15 imagens & classe 3, o primeiro máximo \\
+Imagem toda a zero & todos os píxeis a 0 & todos os $o[j] = 0$ e classe 0, em 154~ciclos \\
+Linhas da IM a zero & só a linha 6; só a linha 0; linhas 0 e 6; uma linha a zero no meio & 154, 154, 280 e 787~ciclos \\
+Valores aleatórios & 8 neurónios e 10 imagens com valores aleatórios & somas positivas e negativas \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-A simulação comportamental passa com os 14 conjuntos, e a simulação temporal
-pós-implementação, com o relógio de \SI{10}{\nano\second}, passa com os conjuntos 0, 7 e 9 e
-com E1 a~E4.
-Na simulação comportamental, \sig{done} fica a~1 ao fim de 1282 ciclos: 1 ciclo
-em S\_LOAD, 1280 de cálculo e 1 em S\_WRITE. Na simulação temporal, os atrasos dos pinos de
-saída empurram cada saída para o ciclo seguinte, e \sig{done} é visto ao fim de 1283 ciclos.
+\subsection{Simulação temporal pós-implementação}\label{sec:timesim}
 
-A tabela~\ref{tab:simresultados} resume as escritas na OM nas duas simulações, com o conjunto
-\sig{mems0}.
+Repetimos o \sig{tb\_mlp} sobre o circuito implementado, com os atrasos reais e o relógio de
+\SI{10}{\nano\second}. Como \sig{hValid}, \sig{hAddr} e \sig{hOut} não estão ligados a pinos
+da placa, esta simulação é feita com o \sig{mlp} como circuito de topo da implementação, com
+a mesma restrição de relógio. O \emph{testbench} muda as entradas e lê as saídas no flanco
+descendente, e o \emph{reset} inicial dura mais do que os \SI{100}{\nano\second} em que o
+simulador mantém os registos no estado inicial. Os atrasos dos pinos de saída fazem com que
+\sig{done} seja visto um ciclo mais tarde do que na simulação comportamental.
 
-\begin{table}[H]
-\centering
-\caption{Valores escritos na OM (\sig{addr}, \sig{dataOUT}) com o conjunto \sig{mems0}, na
-simulação comportamental (Comp.) e na simulação temporal pós-implementação (Pós-impl.), com o
-relógio de \SI{10}{\nano\second}. Em ambas, os 16 valores são iguais aos esperados.}
-\label{tab:simresultados}
-\begin{tabular}{crcc}
-\toprule
-\sig{addr} & $C[m]$ & Comp. & Pós-impl. \\
-\midrule
-0 & 0             & $\checkmark$ & $\checkmark$ \\
-1 & $55\,270$     & $\checkmark$ & $\checkmark$ \\
-2 & 0             & $\checkmark$ & $\checkmark$ \\
-3 & 0             & $\checkmark$ & $\checkmark$ \\
-4 & 0             & $\checkmark$ & $\checkmark$ \\
-5 & 0             & $\checkmark$ & $\checkmark$ \\
-6 & 0             & $\checkmark$ & $\checkmark$ \\
-7 & $10\,832$     & $\checkmark$ & $\checkmark$ \\
-\bottomrule
-\end{tabular}\hspace{1cm}
-\begin{tabular}{crcc}
-\toprule
-\sig{addr} & $C[m]$ & Comp. & Pós-impl. \\
-\midrule
-8  & 0            & $\checkmark$ & $\checkmark$ \\
-9  & 0            & $\checkmark$ & $\checkmark$ \\
-10 & 0            & $\checkmark$ & $\checkmark$ \\
-11 & $23\,705$    & $\checkmark$ & $\checkmark$ \\
-12 & 0            & $\checkmark$ & $\checkmark$ \\
-13 & 0            & $\checkmark$ & $\checkmark$ \\
-14 & $82\,971$    & $\checkmark$ & $\checkmark$ \\
-15 & $35\,657$    & $\checkmark$ & $\checkmark$ \\
-\bottomrule
-\end{tabular}
+Esta implementação cumpre o relógio (WNS de \SI{0,521}{\nano\second} e WHS de
+\SI{0,111}{\nano\second}). Numa primeira corrida, com as opções do Vivado por omissão,
+4~das 11~imagens simuladas (0, 5, 8 e~9) tinham um ou mais $h[m]$ errados, e na imagem~5 a
+classe também mudava. Seguimos um desses erros até um bloco CARRY4 de um multiplicador: as
+entradas estavam estáveis há mais de \SI{0,8}{\nano\second} quando o registo guardou o
+produto, mas a saída ficou, até as entradas voltarem a mudar, num valor que não corresponde à
+função do bloco. É um defeito da simulação e não uma falha de temporização. Por omissão, o
+simulador propaga todos os impulsos, mesmo os mais curtos do que o atraso do bloco
+(\sig{-pulse\_r 0}), e as somas em cadeia geram muitos.
 
-\vspace{0.3cm}
-\begin{tabular}{lcc}
-\toprule
- & Comp. & Pós-impl. \\
-\midrule
-Latência até \sig{done} & 1282 ciclos & 1283 ciclos \\
-\bottomrule
-\end{tabular}
-\end{table}
+Repetimos a simulação da mesma \emph{netlist}, com os mesmos atrasos, a filtrar os impulsos
+mais curtos do que o atraso de cada bloco (\sig{-pulse\_r 100}), em quatro corridas de
+4~imagens. As 16~classificações estão certas e todos os $h$ e $o$ são iguais aos do modelo. A
+latência é a da simulação comportamental mais o ciclo dos pinos (788 e 661~ciclos).
+
+\subsection{Demonstração na placa}
+
+O circuito foi demonstrado na Basys~3 no laboratório, como pedido no enunciado~\cite{enunciado}.
 
 % ----------------------------------------------------------------------
 \section{Resultados}\label{sec:resultados}
 % ----------------------------------------------------------------------
 
-Implementámos o circuito no Vivado~2025.2 para a FPGA XC7A35T, com o relógio de
-\SI{10}{\nano\second} definido em \sig{Lab2\_Constraints.xdc}~\cite{notas}. Usámos as estratégias por omissão, com a diretiva \sig{RuntimeOptimized} no passo
-\sig{opt\_design}; com esta diretiva, a simulação temporal passa sem violações de
-\emph{hold}.
-A tabela~\ref{tab:resultados} resume os resultados.
+Implementámos o circuito no Vivado~2025.2 para a FPGA XC7A35T, com as estratégias por
+omissão e o relógio de \SI{10}{\nano\second} das restrições da placa. A
+tabela~\ref{tab:resultados} resume os resultados.
 
 \begin{table}[H]
 \centering
-\caption{Resultados da implementação (Vivado 2025.2, XC7A35T, relógio de \SI{10}{\nano\second}).}
+\caption{Resultados da implementação (Vivado~2025.2, XC7A35T, relógio de \SI{10}{\nano\second}).}
 \label{tab:resultados}
-\begin{tabular}{ll}
+\small
+\begin{tabular}[t]{lr}
 \toprule
-Item & Valor \\
+Recursos & Usados \\
 \midrule
-LUTs                         & 267 (1,28\,\% da FPGA) \\
-\emph{Flip-flops}            & 126 (0,30\,\%) \\
-BRAM (RAMB36)                & 2 (4\,\%) \\
-DSP48E1                      & 0 \\
-Pinos de entrada e saída     & 40 \\
-Folga de \emph{setup} (WNS)  & \SI{0,604}{\nano\second} \\
-Folga de \emph{hold} (WHS)   & \SI{0,159}{\nano\second} \\
-Caminho crítico              & \SI{9,41}{\nano\second}, 7 níveis lógicos \\
-Ciclos por iteração          & 5 \\
-Latência até \sig{done}      & 1282 ciclos, \SI{12,82}{\micro\second} \\
-Desempenho                   & 80 milhões de MAC/s \\
+LUT                    & \rLUT\ (\rLUTpct\,\%) \\
+\emph{Flip-flops}      & \rFF\ (\rFFpct\,\%) \\
+BRAM (RAMB36)          & 35 (70\,\%) \\
+DSP48E1                & 10 (11\,\%) \\
+Pinos                  & 35 \\
+Potência estimada      & \SI{\rPower}{\watt} \\
+\bottomrule
+\end{tabular}\hspace{0.5cm}
+\begin{tabular}[t]{lr}
+\toprule
+Tempo e desempenho & Valor \\
+\midrule
+Período de relógio usado          & \SI{10}{\nano\second} (\SI{100}{\mega\hertz}) \\
+Folga de \emph{setup} (WNS)       & \SI{\rWNS}{\nano\second} \\
+Folga de \emph{hold} (WHS)        & \SI{\rWHS}{\nano\second} \\
+Período mínimo ($f_{max}$)        & \SI{\rTmin}{\nano\second} (\SI{\rFmax}{\mega\hertz}) \\
+Latência no pior caso             & 914 ciclos, \SI{9,14}{\micro\second} \\
+Latência, imagens da cadeira      & 660 a 787 ciclos \\
+Imagens por segundo (pior caso)   & 109 mil \\
+MAC por segundo (pior caso)       & $11{,}1 \times 10^{9}$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\paragraph{Recursos.} Em primitivas da FPGA, o circuito usa 2~RAMB36E1, 125~FDRE e 1~FDSE,
-30~CARRY4, 2~IBUF, 38~OBUF, 1~BUFG e LUTs de 6 a 1~entradas (108, 100, 25, 48, 38 e 3; somam
-mais do que 267 porque uma LUT física pode conter duas lógicas). A IM e a WM ocupam uma BRAM
-cada; a OM é removida pela ferramenta, porque o circuito escreve nela mas nunca a lê (a saída
-\sig{dataOUT} vem do \emph{datapath}). Um multiplicador pode ser feito em LUTs ou num bloco
-DSP48E1 da FPGA~\cite{slidesSynth, slidesFPGA}; a ferramenta pôs os nossos
-dois, de $8 \times 8$~bits, em LUTs e cadeias de \emph{carry}. Das 267~LUTs, 184 são a lógica
-dos multiplicadores e dos seus \emph{multiplexers}, que o Vivado junta à hierarquia das memórias
-IM e~WM; 71 são o resto do \emph{datapath} (somador de 22~bits, \emph{multiplexers} A e~B e
-ReLU) e as restantes 12 são da unidade de controlo. Os 126 \emph{flip-flops} são os 106~bits dos
-registos do \emph{datapath}, os 12~bits dos três contadores e os 8~bits do estado, que a
-síntese codificou em \emph{one-hot}. A síntese e a implementação não dão avisos de
-\emph{latches} nem de relógios condicionados, como pedem as notas~\cite{notas}; a única lógica
-removida é a OM, pela razão acima.
+\paragraph{Recursos.} A maior parte das LUT não está no caminho de dados: as memórias da
+cadeira (\sig{IMem}, com 7~RAMB36, e \sig{WMem0}, com 28) gastam 2\,727 e 802~LUT nos
+multiplexadores de saída das macros de BRAM. O caminho de dados (\sig{datapath}) usa
+1\,451~LUT, 1\,891~\emph{flip-flops} (sobretudo os 112~produtos, as somas parciais, os
+acumuladores, $h$ e as 10~saídas $o$) e os 10~DSP48E1 da camada~1. A unidade de controlo usa 189~LUT e
+100~\emph{flip-flops}.
 
-\paragraph{Caminho crítico e período de relógio.} O caminho crítico começa no relógio da BRAM
-da IM e termina nos registos~$R1$ e~$R2$ (o pior, no bit~13 de~$R2$): a leitura da memória, o
-\emph{multiplexer} do operando e o multiplicador, num total de \SI{9,41}{\nano\second}. Com a
-folga de \SI{0,604}{\nano\second}, o período mínimo é cerca de \SI{9,40}{\nano\second} (cerca
-de \SI{106}{\mega\hertz}).
-Mantivemos o período de \SI{10}{\nano\second} das restrições da cadeira, que tem margem e é o
-usado na simulação temporal.
-
-\paragraph{Desempenho e latência.} Cada iteração faz 4~operações MAC em 5~ciclos, ou seja
-$4 / (5 \times \SI{10}{\nano\second}) = 80$ milhões de MAC/s. A latência para calcular toda a
-matriz $C$ é de 1282~ciclos, \SI{12,82}{\micro\second}~\cite{slidesArch}.
-
-% ----------------------------------------------------------------------
-\section{Melhoria possível: uma iteração em 4 ciclos}\label{sec:4ciclos}
-% ----------------------------------------------------------------------
-
-O circuito apresentado faz cada iteração em 5~ciclos, mas o \emph{list scheduling} da
-secção~\ref{sec:listsched} mostra que bastam 4. Há duas formas de lá chegar sem mudar o
-período de relógio: manter o \emph{datapath} e sobrepor iterações consecutivas na unidade de
-controlo, ou acrescentar um segundo somador. Em ambas, cada iteração passa a 4~ciclos, o
-cálculo a $256 \times 4 = 1024$ ciclos e o desempenho a $4 / (4 \times
-\SI{10}{\nano\second}) = 100$ milhões de MAC/s, mais 25\,\% do que os 80 do circuito
-apresentado.
-
-\subsection{Mesmo \emph{datapath}, iterações sobrepostas}
-
-No circuito apresentado, os multiplicadores ficam parados de C3 a~C5 e o somador fica parado
-em~C1. O ciclo~C5 de uma iteração (só o somador: $acc \leftarrow acc + R5$) e o ciclo~C1 da
-iteração seguinte (só os multiplicadores: $R1 \leftarrow a_0 b_0$, $R2 \leftarrow a_1 b_1$) usam
-recursos diferentes e podem ser feitos no mesmo ciclo. É a ideia do \emph{pipelining}: cada
-unidade trabalha numa iteração diferente, como numa linha de
-produção~\cite{slidesArch}. A tabela~\ref{tab:sobreposto} mostra o
-escalonamento resultante.
+\paragraph{Caminho crítico e frequência máxima.} O caminho crítico vai dos registos dos
+produtos (\sig{mul\_q}) aos das somas parciais de 14~produtos (\sig{part\_q}):
+\SI{\rCrit}{\nano\second} e \rCritLevels~níveis lógicos, com folga de
+\SI{\rWNS}{\nano\second}. A tabela~\ref{tab:folgas} mostra a pior folga de cada andar. Os outros
+andares têm folga de pelo menos \SI{1}{\nano\second}, por isso o período mínimo é
+o deste andar, \SI{\rTmin}{\nano\second} (\SI{\rFmax}{\mega\hertz}).
 
 \begin{table}[H]
 \centering
-\caption{Escalonamento com iterações sobrepostas: o somador trabalha em todos os ciclos. O
-ciclo C1/C5 é o estado S\_C1.}
-\label{tab:sobreposto}
-\begin{tabular}{clll}
+\caption{Pior folga de \emph{setup} por andar (relógio de \SI{10}{\nano\second}).}
+\label{tab:folgas}
+\small
+\begin{tabular}{lrrr}
 \toprule
-Ciclo & Multiplicadores & Somador & Transferências \\
+Andar (registos de destino) & Folga (ns) & Atraso (ns) & Níveis \\
 \midrule
-C1/C5 & $p_0$, $p_1$ da iteração $k$ & acumulação da $k-1$ & $R1, R2 \leftarrow$ produtos, $acc \leftarrow acc + R5$ \\
-C2 & $p_2$, $p_3$ da iteração $k$     & $p_0+p_1$          & $R1, R2 \leftarrow$ produtos, $R3 \leftarrow R1+R2$ \\
-C3 & --                                & $p_2+p_3$          & $R4 \leftarrow R1+R2$ \\
-C4 & --                                & soma das quatro    & $R5 \leftarrow R3+R4$ \\
+BRAM $\to$ produtos (\sig{mul\_q})              & 1,020 & 8,90 & 6 \\
+produtos $\to$ somas de 14 (\sig{part\_q})      & 0,517 & 9,40 & 12 \\
+somas de 14 $\to$ soma da linha (\sig{row\_sum\_q}) & 1,583 & 8,40 & 10 \\
+acumulação (\sig{acc})                          & 6,265 & 3,74 & 7 \\
+camada~1 (DSP48E1)                              & 3,505 & 5,99 & 5 \\
+\emph{argmax} (\sig{best}, \sig{res})           & 2,168 & 7,24 & 9 \\
+unidade de controlo                             & 4,733 & 4,98 & 4 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Não há conflitos: no ciclo~C1/C5, os multiplicadores escrevem em $R1$ e~$R2$, cujos valores já
-foram usados em C2 e~C3, e o somador lê $R5$, que não muda nesse ciclo. Com um somador, as quatro
-adições de cada iteração ocupam-no 4~ciclos, por isso 4~ciclos por iteração é o mínimo com este
-\emph{datapath}, e passa a ser atingido.
+\paragraph{Desempenho.} No pior caso, uma imagem demora 914~ciclos de
+\SI{10}{\nano\second}, ou seja \SI{9,14}{\micro\second}: $1 / \SI{9,14}{\micro\second}
+\approx 109$~mil imagens por segundo e $101\,632 / \SI{9,14}{\micro\second} \approx 11{,}1
+\times 10^{9}$~MAC/s. Enquanto lê linhas, a camada~0 faz 112~MAC por ciclo
+($11{,}2 \times 10^{9}$~MAC/s), o máximo que as memórias permitem. Nas 16~imagens da cadeira
+a latência média é de 763~ciclos (\SI{7,63}{\micro\second}), 17\,\% menos do que no pior
+caso, o que dá 131~mil imagens por segundo; os produtos das linhas saltadas não chegam a ser
+calculados, mas o resultado é o mesmo.
 
-O \emph{datapath} fica igual; só muda a unidade de controlo:
+\subsection{Evolução do circuito}\label{sec:evolucao}
 
-\begin{itemize}
-\item O estado S\_C1 passa a ter também as saídas de S\_C5 (sel\_add $=10$, en\_acc, além de
-en\_p), e S\_C4 passa a seguir diretamente para S\_C1. Na primeira iteração esta acumulação
-não tem efeito, porque $R5$ e $acc$ estão a zero depois do \emph{reset}. S\_C5 só é usado uma
-vez, depois da última iteração, seguido de S\_WRITE. A FSM mantém os 8~estados.
-\item O contador $k$ passa a avançar em S\_C3, um ciclo mais cedo, para que a palavra seguinte
-chegue das memórias síncronas a tempo do ciclo~C1/C5. A palavra atual já não é usada em
-C3 nem em~C4.
-\item A escrita na OM e a limpeza do acumulador passam para o ciclo~C2 da primeira iteração de
-cada linha, porque o valor final de $acc$ só fica pronto no fim do ciclo~C1/C5.
-\end{itemize}
-
-O cálculo das 16 saídas demora $256 \times 4 + 1 = 1025$ ciclos (a última acumulação não se
-sobrepõe a nada), e \sig{done} fica a~1 ao fim de 1027 ciclos, contra 1282 no circuito
-apresentado. Os registos, os \emph{multiplexers} e o caminho crítico são os mesmos. Testámos
-esta alteração da unidade de controlo em simulação comportamental, com o mesmo \emph{datapath} e
-o mesmo \emph{testbench}: os 16 resultados são iguais e \sig{done} sobe aos 1027~ciclos. Não é
-a versão apresentada nem foi implementada.
-
-\subsection{Dois somadores}
-
-A outra forma é seguir o escalonamento da tabela~\ref{tab:sched}, que usa dois somadores no
-ciclo~3. A partilha de registos das aulas~\cite{slidesArch} simplifica o
-\emph{datapath} (tabela~\ref{tab:sched4}): o somador ADD1 faz sempre $R1+R2$ e escreve em $R3$, e o
-somador ADD2 faz sempre $acc + R3$ e escreve em~$acc$.
+O circuito passou por quatro versões (tabela~\ref{tab:evolucao}). Em cada uma, o caminho
+crítico da implementação anterior indicou onde pôr o registo seguinte: primeiro a árvore de
+somas, a camada~1 e a cadeia de comparadores do \emph{argmax}; depois o caminho da BRAM até à
+soma de 14~produtos, que ficou resolvido com o registo dos 112~produtos. A última versão não
+mexe no período de relógio: reduz os ciclos das imagens com linhas a zero.
 
 \begin{table}[H]
 \centering
-\caption{Escalonamento com dois somadores.}
-\label{tab:sched4}
-\begin{tabular}{clll}
+\caption{Versões do circuito: folga com o relógio de \SI{10}{\nano\second}, período mínimo e
+latência. As versões 1 e 2 foram implementadas com memórias equivalentes descritas em VHDL,
+antes de as memórias da cadeira estarem disponíveis.}
+\label{tab:evolucao}
+\small
+\begin{tabular}{clrrr}
 \toprule
-Ciclo & Multiplicadores & ADD1 e ADD2 & Transferências \\
+Versão & Alteração & Folga (ns) & $T_{min}$ (ns) & Ciclos \\
 \midrule
-C1 & $p_0$, $p_1$ & --                         & $R1 \leftarrow a_0 b_0$, $R2 \leftarrow a_1 b_1$ \\
-C2 & $p_2$, $p_3$ & $p_0+p_1$                  & $R1 \leftarrow a_2 b_2$, $R2 \leftarrow a_3 b_3$, $R3 \leftarrow R1+R2$ \\
-C3 & --           & $p_2+p_3$, $acc+(p_0+p_1)$ & $R3 \leftarrow R1+R2$, $acc \leftarrow acc+R3$ \\
-C4 & --           & $acc+(p_2+p_3)$            & $acc \leftarrow acc+R3$ \\
+1 & soma das 112 parcelas num ciclo; \emph{argmax} combinatório             & $-17{,}4$ & 27,4 & cerca de 1410 \\
+2 & \emph{pipeline}, linhas seguidas, \emph{argmax} sequencial              & $-1{,}04$ & 11,0 & 916 \\
+3 & registo dos 112 produtos (andar 1)                                      & $0{,}42$  & 9,58 & 914 \\
+4 & salto das linhas a zero (versão final)                                  & $\rWNS$   & \rTmin & 660 a 914 \\
 \bottomrule
 \end{tabular}
 \end{table}
-
-No ciclo~C3, $R3$ é lido por ADD2 e escrito por ADD1 no mesmo flanco, por isso pode guardar
-$p_0+p_1$ e depois $p_2+p_3$. Os registos $R4$ e~$R5$ deixam de ser precisos, e como cada
-somador tem sempre as mesmas entradas, os dois \emph{multiplexers} de 3~entradas também
-desaparecem. A unidade de controlo perde o estado S\_C5 e fica com 7~estados; o contador $k$
-avança em~S\_C3, pela mesma razão que na proposta anterior. O cálculo demora 1024~ciclos e
-\sig{done} fica a~1 ao fim de 1026. O caminho crítico continua a ser o da memória e do
-multiplicador, por isso o período de \SI{10}{\nano\second} mantém-se. Esta proposta não foi
-simulada nem implementada.
-
-% ----------------------------------------------------------------------
-\section{\emph{Pipelining}}\label{sec:pipeline}
-% ----------------------------------------------------------------------
-
-Sim, o \emph{pipelining} melhora o desempenho, mas só com mais recursos. O débito máximo é
-limitado pela largura de banda das memórias: a IM e a WM entregam cada uma uma palavra de
-32~bits por ciclo, isto é, quatro pares $(a, b)$, por isso o máximo é 4~MAC por ciclo. Para o
-atingir, todas as unidades têm de aceitar uma palavra nova em cada ciclo
-(figura~\ref{fig:pipeline}).
-
-\begin{figure}[H]
-\centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[dio, x=1cm, y=1cm,
-    reg/.style={diobox, minimum width=0.9cm, minimum height=0.55cm}]
-  \node[diobox, minimum width=1.4cm, minimum height=2.6cm] (mem) at (0,0) {IM\\WM\\(BRAM)};
-  \foreach \i/\y in {0/1.65, 1/0.55, 2/-0.55, 3/-1.65} {
-    \node[diobox, minimum width=0.9cm] (m\i) at (2.2,\y) {MUL};
-    \node[reg] (p\i) at (3.8,\y) {$P_\i$};
-    \draw[->] (mem.east |- m\i) -- (m\i);
-    \draw[->] (m\i) -- (p\i);
-  }
-  \node[diobox, minimum width=0.8cm, minimum height=1.6cm] (a01) at (5.4,1.1) {$+$};
-  \node[diobox, minimum width=0.8cm, minimum height=1.6cm] (a23) at (5.4,-1.1) {$+$};
-  \draw[->] (p0.east) -- (a01.west |- p0); \draw[->] (p1.east) -- (a01.west |- p1);
-  \draw[->] (p2.east) -- (a23.west |- p2); \draw[->] (p3.east) -- (a23.west |- p3);
-  \node[reg] (s01) at (6.9,1.1) {$S_{01}$};
-  \node[reg] (s23) at (6.9,-1.1) {$S_{23}$};
-  \draw[->] (a01) -- (s01); \draw[->] (a23) -- (s23);
-  \node[diobox, minimum width=0.8cm, minimum height=2.8cm] (a4) at (8.5,0) {$+$};
-  \draw[->] (s01.east) -- (a4.west |- s01); \draw[->] (s23.east) -- (a4.west |- s23);
-  \node[reg] (s) at (10.0,0) {$S$};
-  \draw[->] (a4) -- (s);
-  \node[diobox, minimum width=0.8cm, minimum height=1.2cm] (aacc) at (11.6,0) {$+$};
-  \draw[->] (s) -- (aacc);
-  \node[reg, minimum width=1.0cm] (acc) at (13.2,0) {acc};
-  \draw[->] (aacc) -- (acc);
-  \draw[->] (acc.south) -- ++(0,-0.9) -| (aacc.south);
-  \node[diobox, minimum width=1.0cm] (relu) at (14.9,0) {ReLU};
-  \draw[->] (acc) -- (relu);
-  \draw[->] (relu.east) -- ++(0.5,0) node[right]{OM};
-  % Stages
-  \foreach \x/\t in {1.1/1, 4.45/2, 7.55/3, 10.65/4} \draw[dashed, gray] (\x,2.6) -- (\x,-2.6);
-  \node[diolbl, text=gray] at (0.0,2.85) {leitura};
-  \node[diolbl, text=gray] at (2.8,2.85) {andar 1};
-  \node[diolbl, text=gray] at (6.0,2.85) {andar 2};
-  \node[diolbl, text=gray] at (9.1,2.85) {andar 3};
-  \node[diolbl, text=gray] at (12.4,2.85) {andar 4};
-\end{tikzpicture}}
-\caption{Esboço do \emph{datapath} em \emph{pipeline}: uma palavra de cada memória por ciclo.}
-\label{fig:pipeline}
-\end{figure}
-
-\paragraph{Recursos mínimos.} Com o período de \SI{10}{\nano\second} do circuito, cada
-andar só pode ter uma operação, porque a leitura da memória e um multiplicador já ocupam quase
-todo o ciclo (secção~\ref{sec:resultados}). Para 4~MAC por ciclo são precisos 4~multiplicadores,
-4~somadores (três para a árvore de somas e um para o acumulador) e 8~registos de
-\emph{pipeline}: $P_0$ a~$P_3$ (16~bits), $S_{01}$ e~$S_{23}$ (17~bits), $S$ (18~bits) e
-$acc$ (22~bits).
-
-\paragraph{O que limita o débito.} Mais multiplicadores ou somadores não aumentam o débito,
-porque as memórias não dão mais do que uma palavra por ciclo: o limite é a largura de banda das
-memórias. A dependência através do acumulador não limita: é uma só adição de 22~bits por ciclo,
-que cabe folgadamente em \SI{10}{\nano\second}. Para isso, os quatro produtos têm de ser
-somados entre si antes de entrar no acumulador, como no circuito apresentado; com a ordem do
-algoritmo do enunciado, haveria duas adições seguidas no ciclo do acumulador. Na primeira
-palavra de cada linha, o acumulador carrega $S$ em vez de somar, e o valor final da linha
-anterior é escrito na OM nesse mesmo ciclo, por isso não há ciclos perdidos entre linhas.
-
-\paragraph{Débito e latência.} O débito máximo é de 4~MAC por ciclo, ou seja
-$4 / \SI{10}{\nano\second} = 400$ milhões de MAC/s: 5 vezes o débito do circuito apresentado
-(80 milhões de MAC/s) e 4 vezes o da versão de 4~ciclos com dois multiplicadores (100 milhões).
-As 256~palavras entram no \emph{pipeline} em 256~ciclos; a última precisa ainda de cerca de
-4~ciclos para atravessar a leitura e os andares até ao acumulador, e de mais um para ser escrita
-na OM. A latência para calcular toda a matriz $C$ fica em cerca de 262~ciclos, cerca de
-\SI{2,6}{\micro\second}, contra 1282~ciclos (\SI{12,82}{\micro\second}) no circuito
-apresentado. Como dizem as aulas, o \emph{pipeline} aumenta o débito à custa de mais
-recursos~\cite{slidesArch}.
 
 % ----------------------------------------------------------------------
 \section{Conclusões}
 % ----------------------------------------------------------------------
 
-O circuito calcula as 16 saídas de $\mathrm{ReLU}(A \times B)$ com dois multiplicadores e um
-somador partilhado, em 5~ciclos por iteração e 1282~ciclos no total (\SI{12,82}{\micro\second}
-a \SI{10}{\nano\second}). Passa nas simulações comportamental e temporal com os conjuntos de
-memórias da cadeira e com os casos extremos, e ocupa 1,3\,\% das LUTs e 2 das 50 BRAMs da FPGA.
+O circuito classifica as 16~imagens da cadeira com os mesmos valores de $h$, de $o$ e de
+classe que o modelo de \emph{software} nas simulações comportamental e temporal, passa nos casos
+extremos e foi demonstrado na placa no laboratório. Faz os 112~produtos de cada linha das memórias
+em paralelo, num \emph{pipeline} de sete andares em que as duas camadas se sobrepõem, e demora
+no máximo 914~ciclos por imagem, 2\,\% acima do mínimo de 896~ciclos que as memórias impõem.
+Com o relógio de \SI{100}{\mega\hertz} da placa são 109~mil imagens por segundo e $11{,}1
+\times 10^{9}$~MAC/s, e o salto das linhas a zero reduz em 17\,\% a latência média das
+imagens da cadeira sem alterar os resultados. Como o enunciado só admite o relógio da placa
+ou um mais lento, o desempenho só podia melhorar com menos ciclos, e o circuito já está a
+18~ciclos do mínimo.
 
-O \emph{list scheduling} mostra que bastam 4~ciclos por iteração. Sobrepondo iterações
-consecutivas na unidade de controlo, o mesmo \emph{datapath} chega aos 4~ciclos (1027~ciclos no
-total); com dois somadores, também. Com um \emph{pipeline} de 4~multiplicadores e 4~somadores,
-o débito sobe a 400 milhões de MAC/s, o limite imposto pela largura de banda das memórias.
+O que mais condicionou o projeto foi o período de relógio: a primeira versão só chegava a
+\SI{36}{\mega\hertz}, e foram os caminhos críticos de cada implementação que indicaram onde
+dividir o \emph{pipeline}. Com este projeto ganhámos prática a dimensionar a aritmética sem
+perda de precisão, a desenhar e controlar um \emph{pipeline} com iterações sobrepostas, a
+usar as memórias e os blocos DSP da FPGA, a cumprir um período de relógio a partir dos
+relatórios de temporização e a verificar um circuito contra um modelo de \emph{software},
+incluindo os casos extremos, a simulação temporal e a leitura crítica dos componentes
+fornecidos, como a ordem dos dados da macro da IM.
 
 \bibliographystyle{plain}
 \bibliography{refs}
